@@ -1,0 +1,47 @@
+Phase 0 — Freeze the business rules
+
+Before coding, write down the rules that must never be ambiguous.
+
+For example:
+Roles
+Role
+
+Permissions
+
+Super Admin
+All branches, admins, cash editing, global statistics , services 
+
+
+
+
+Admin
+Assigned branches, employees, services, orders, expenses, statistics
+
+
+Branch Employee
+Orders, customers, services, attendance, branch cash viewing
+
+Clarify these questions:
+
+Can an Admin access multiple branches?
+yes if the SuperAdmin assigned them to Admin during creation of new admin
+
+Can one employee work in multiple branches? no 
+
+Can employees see the entire customer list or only customers of their branch? only costumers of thier branch 
+
+Can an employee edit an order after it is finished? yes 
+
+Can an employee delete an order? yes , the systeme should ask him if paid or not 
+
+Can an Admin edit cash or only view it? no admin only view it 
+
+Is an order number unique globally or only inside each branch? inside each branch
+
+Can a basket be reused immediately after an order is finished? yes 
+
+Is a basket assigned to an entire order or to a specific order item? no for a specific order item
+
+Are unpaid orders included in revenue? no just paid , and unpaid shows to the admin 
+
+Is revenue based on order creation date, payment date, or completion date? payment date 

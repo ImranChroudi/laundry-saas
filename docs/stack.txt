@@ -1,0 +1,27 @@
+Recommended technology architecture
+I would use the following stack:
+Frontend
+Next.js App Router
+UI
+Tailwind CSS + shadcn/ui
+Validation
+Zod + React Hook Form
+Database
+Supabase PostgreSQL
+Authentication
+Supabase Auth
+Authorization
+PostgreSQL Row Level Security
+Data fetching
+TanStack Query, if client-side caching and mutations are needed
+Forms
+React Hook Form
+Charts
+Recharts
+Notifications
+SMS provider and wathsap through a server-side integration 
+
+the main language is Arabe and the user can change to french from settings 
+
+the message that send to user should be by french 
+
