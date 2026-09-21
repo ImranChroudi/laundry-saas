@@ -1,30 +1,225 @@
-.1 Profiles
+I am building an admin authentication system for a web application using **Next.js, Supabase, Supabase Auth, shadcn/ui, Tailwind CSS, and Zod**.
 
-Supabase Auth stores the authentication identity in auth.users. Your application stores additional information in profiles.
+Please carefully understand the requirements below and help me design and implement the authentication system correctly, securely, and professionally.
 
-profiles
---------
-id UUID primary key → auth.users.id
-full_name TEXT
-phone TEXT
-role TEXT
-settings JSONB
-is_phone_verified BOOLEAN
-created_at TIMESTAMPTZ
-updated_at TIMESTAMPTZ
+## 1. Authentication architecture
 
-Possible role values:
+Supabase Auth stores the authentication identity in:
 
-super_admin
-admin
-branch_employee
+* `auth.users`
 
-Do not use a free-form role string without constraints. Use either:
+My application stores additional user information in a public table:
 
-A PostgreSQL enum.
+* `public.profiles`
 
-Or a check constraint.
+The `profiles.id` must reference `auth.users.id`.
 
-the superAdmin or admin can sign in , for superAdmin i would add i directly to database 
-and if the gmail is correct and password so it should send code verifictaion 
-that contains 6 figures with 5 minute  the message to gmail , 
+### Profiles table
+
+The table should contain:
+
+| Column              | Type        | Description                             |
+| ------------------- | ----------- | --------------------------------------- |
+| `id`                | UUID        | Primary key, references `auth.users.id` |
+| `full_name`         | TEXT        | User's full name                        |
+| `phone`             | TEXT        | Phone number                            |
+| `role`              | Role type   | User's authorization role               |
+| `settings`          | JSONB       | User-specific settings                  |
+| `is_phone_verified` | BOOLEAN     | Whether the phone number is verified    |
+| `created_at`        | TIMESTAMPTZ | Creation timestamp                      |
+| `updated_at`        | TIMESTAMPTZ | Last update timestamp                   |
+
+### Allowed roles
+
+The system must support only these roles:
+
+* `super_admin`
+* `admin`
+* `branch_employee`
+
+Do **not** use an unrestricted free-form role string. Use either:
+
+* A PostgreSQL enum, or
+* A PostgreSQL `CHECK` constraint.
+
+Choose the option you consider most appropriate and explain why.
+
+## 2. Admin account creation and access
+
+At the beginning, only the following roles should be able to access the admin authentication system:
+
+* `super_admin`
+* `admin`
+
+The `branch_employee` role should not be allowed to sign in to the admin dashboard unless we explicitly enable that functionality later.
+
+### Super admin
+
+I want to create the initial `super_admin` account directly in the database or through a secure server-side setup process.
+
+However, explain the safest way to do this with **Supabase Auth**.
+
+Important:
+
+* Do not store a plain-text password in `public.profiles`.
+* Do not insert a password directly into `auth.users` manually if that bypasses Supabase Auth's password hashing and account-management mechanisms.
+* Explain whether I should use the Supabase Admin API, a secure server-side script, or another recommended method.
+
+## 3. Login flow
+
+I want to use **Supabase Auth** for authentication and **Nodemailer with Gmail SMTP** for sending verification codes.
+
+The intended login flow is:
+
+1. The user enters their email and password.
+2. Supabase Auth verifies the credentials.
+3. The system checks whether the authenticated user's profile has an allowed role (`super_admin` or `admin`).
+4. If the credentials are correct and the user is authorized, the system sends a verification code to their Gmail address.
+5. The user enters the verification code.
+6. The system validates the code.
+7. If the code is correct and has not expired, the user is allowed to access the admin dashboard.
+
+### Verification code requirements
+
+* Code length: **6 digits**
+* Expiration time: **5 minutes**
+* Code must be generated securely.
+* Code must be stored securely, preferably hashed rather than stored as plain text.
+* Code must be invalidated after successful verification.
+* Add protection against brute-force attempts.
+* Add a resend-code cooldown.
+* Do not expose SMTP credentials or Supabase service-role keys to the browser.
+
+### Important architectural question
+
+Please verify whether this custom email verification-code flow is the best approach with Supabase Auth.
+
+If Supabase Auth's built-in MFA, email OTP, or another native feature is more secure or more appropriate, explain the difference and recommend the best architecture.
+
+If Nodemailer is used, explain exactly which parts should be handled by:
+
+* Supabase Auth
+* Next.js server-side code
+* Nodemailer
+* PostgreSQL / Supabase database
+
+## 4. Forgot password
+
+I also want a **Forgot password** feature.
+
+The expected flow is:
+
+1. The user clicks **Forgot password?**
+2. They enter their email.
+3. The system sends a password-reset email.
+4. The user clicks the reset link.
+5. They are redirected to a secure password-reset page.
+6. They enter and confirm a new password.
+7. Supabase Auth updates the password securely.
+
+Please use the recommended **Supabase Auth password reset flow**, rather than building a custom password-reset system unnecessarily.
+
+Explain the required redirect URL configuration in Supabase and Next.js.
+
+## 5. Database requirements
+
+Write the complete SQL migration required for Supabase, including:
+
+* Creation of the role enum or role constraints.
+* Creation of `public.profiles`.
+* Foreign key to `auth.users(id)`.
+* Appropriate `ON DELETE` behavior.
+* Default values.
+* `created_at` and `updated_at`.
+* A trigger or another reliable mechanism to update `updated_at`.
+* Appropriate indexes.
+* Any additional tables required for the custom verification-code system, if you recommend implementing it.
+* Secure Row Level Security (RLS) policies.
+* Policies that prevent users from changing their own role.
+* Policies that prevent unauthorized users from reading or modifying other users' profiles.
+
+If a verification-code table is necessary, include fields such as:
+
+* `id`
+* `user_id`
+* `email`
+* `code_hash`
+* `expires_at`
+* `attempts`
+* `verified_at`
+* `created_at`
+
+But do not add unnecessary tables if Supabase's built-in features already solve the problem.
+
+## 6. Frontend requirements
+
+Build the login interface using:
+
+* **Next.js**
+* **TypeScript**
+* **shadcn/ui**
+* **Tailwind CSS**
+* **React Hook Form**
+* **Zod**
+
+The login form should include:
+
+* Email input
+* Password input
+* Show/hide password button
+* Login button
+* Forgot password link
+* Loading state
+* Validation errors
+* Server/authentication errors
+* Responsive and accessible design
+
+Use shadcn/ui components such as:
+
+* `Input`
+* `Button`
+* `Label`
+* `Form`
+* `FormField`
+* `FormItem`
+* `FormLabel`
+* `FormControl`
+* `FormMessage`
+
+For the password field, add a button with an eye icon that toggles between:
+
+* `type="password"`
+* `type="text"`
+
+Do not expose the password value in logs or error messages.
+
+## 7. Implementation expectations
+
+Please provide a complete, production-oriented implementation plan and code examples.
+
+Organize the answer into these sections:
+
+1. **Recommended authentication architecture**
+2. **Important security considerations**
+3. **Supabase configuration**
+4. **Complete SQL migration**
+5. **How to create the first super admin**
+6. **Environment variables**
+7. **Next.js folder structure**
+8. **Supabase client configuration**
+9. **Login implementation**
+10. **Verification-code implementation**
+11. **Forgot-password implementation**
+12. **Protected admin routes / middleware**
+13. **Role-based access control**
+14. **Common mistakes to avoid**
+
+Please distinguish clearly between:
+
+* Code that runs in the browser
+* Code that runs on the Next.js server
+* Code that runs in Supabase/PostgreSQL
+
+Do not invent insecure shortcuts. If any part of my proposed flow is technically incorrect or unnecessarily complex, explain the issue and provide a better alternative while preserving the intended functionality.
+oqba mdoy ybrt vtrb
+ 

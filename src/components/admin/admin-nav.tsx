@@ -1,0 +1,75 @@
+"use client";
+
+import { Building2, LayoutDashboard } from "lucide-react";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+
+import { cn } from "cn";
+import type { Dict } from "@/lib/i18n/dictionaries";
+
+const NAV_LINKS = (dict: Dict) => [
+  { href: "/admin", label: dict.common.navDashboard, icon: LayoutDashboard },
+  { href: "/admin/branches", label: dict.common.navBranches, icon: Building2 },
+];
+
+function isActive(pathname: string, href: string) {
+  return pathname === href || pathname.startsWith(href + "/");
+}
+
+/**
+ * Responsive admin navigation:
+ *  - Desktop (lg+): vertical sidebar.
+ *  - Mobile / tablet (< lg): fixed bottom bar with icon buttons.
+ * Renders both; each is hidden via breakpoint utilities.
+ */
+export function AdminNav({ dict }: { dict: Dict }) {
+  const pathname = usePathname();
+  const links = NAV_LINKS(dict);
+
+  return (
+    <>
+      {/* Desktop sidebar (lg+) */}
+      <aside className="hidden w-56 shrink-0 border-e bg-card p-3 lg:block">
+        {links.map(({ href, label, icon: Icon }) => (
+          <Link
+            key={href}
+            href={href}
+            className={cn(
+              "mb-1 flex items-center gap-2.5 rounded-md px-3 py-2 text-sm font-medium transition-colors",
+              isActive(pathname, href)
+                ? "bg-background text-foreground shadow-sm"
+                : "text-muted-foreground hover:bg-background/60 hover:text-foreground"
+            )}
+          >
+            <Icon className="h-4 w-4" />
+            {label}
+          </Link>
+        ))}
+      </aside>
+
+      {/* Mobile / tablet bottom bar (< lg) */}
+      <nav
+        aria-label="admin"
+        className="fixed inset-x-0 bottom-0 z-50 border-t bg-background/95 pb-[env(safe-area-inset-bottom)] backdrop-blur supports-[backdrop-filter]:bg-background/80 lg:hidden"
+      >
+        <div className="mx-auto grid max-w-lg grid-cols-2 gap-1 p-2">
+          {links.map(({ href, label, icon: Icon }) => (
+            <Link
+              key={href}
+              href={href}
+              className={cn(
+                "flex flex-col items-center gap-1 rounded-lg px-3 py-2 text-[11px] font-medium transition-colors",
+                isActive(pathname, href)
+                  ? "bg-accent text-foreground"
+                  : "text-muted-foreground hover:text-foreground"
+              )}
+            >
+              <Icon className="h-5 w-5" />
+              <span>{label}</span>
+            </Link>
+          ))}
+        </div>
+      </nav>
+    </>
+  );
+}

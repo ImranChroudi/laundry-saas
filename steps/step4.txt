@@ -1,0 +1,55 @@
+page details branch : 
+
+When an Admin opens a specific branch, they can see:
+
+Branch name.
+Today's orders for the branch.
+Completed/finished orders (orders the customer has already picked up).
+All unfinished orders currently open in the branch.
+Branch cash balance — visible to Admin, but editable only by Super Admin.
+Expenses section:
+Form to add a new expense.
+Paginated list of expenses.
+Filter expenses by date.
+Delete an expense.
+Defaults to showing the current month's expenses.
+Employees in the branch (see Section 4).
+Services offered by the branch (see Section 5).
+
+
+
+7.4 Employees
+employees
+---------
+id UUID primary key
+branch_id UUID
+name TEXT
+matricule TEXT
+salary NUMERIC
+is_active BOOLEAN
+created_at TIMESTAMPTZ
+updated_at TIMESTAMPTZ
+
+When an Admin adds a new employee, the system auto-generates a unique 5-digit matricule (employee ID).
+
+The matricule should be unique. You must decide whether it is:
+
+Globally unique.
+
+Or unique only within a branch.
+
+I recommend globally unique if employees use it for check-in, but a branch-specific matricule can also work. 
+
+5. Service Management
+5.1 Service Data Model
+Service {
+  name
+  price
+  serialNumber (number, optional/nullable)
+  branchId (ref: Branch)
+  timestamps
+}
+5.2 Service Rules
+Admin can update or delete a service (soft delete).
+Some services use a serial number, others don't — Admin can toggle this per service.
+When enabled, the Admin manually enters the serial number for that service.

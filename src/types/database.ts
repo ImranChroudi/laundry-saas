@@ -1,11 +1,11 @@
 /**
- * Database type tree generated from the Postgres schema (Supabase).
+ * Database type tree for the Supabase project.
  *
- * This is a TEMPORARY placeholder so the project type-checks before Phase 2.
- * Once the real schema exists, run:
- *   npx supabase gen types typescript --local > src/types/database.ts
- * (or the equivalent for your remote project) to overwrite this file.
+ * Generated from `supabase/migrations/*.sql` (0001–0006).
+ * Re-run `npx supabase gen types typescript --local > src/types/database.ts`
+ * (or the remote equivalent) after schema changes to regenerate.
  */
+
 export type Json =
   | string
   | number
@@ -16,10 +16,446 @@ export type Json =
 
 export type Database = {
   public: {
-    Tables: Record<string, never>;
+    Tables: {
+      profiles: {
+        Row: {
+          id: string;
+          full_name: string;
+          phone: string | null;
+          role: Database["public"]["Enums"]["user_role"];
+          settings: Json;
+          is_phone_verified: boolean;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id: string;
+          full_name?: string;
+          phone?: string | null;
+          role?: Database["public"]["Enums"]["user_role"];
+          settings?: Json;
+          is_phone_verified?: boolean;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          full_name?: string;
+          phone?: string | null;
+          role?: Database["public"]["Enums"]["user_role"];
+          settings?: Json;
+          is_phone_verified?: boolean;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "profiles_id_fkey";
+            columns: ["id"];
+            isOneToOne: true;
+            referencedRelation: "users";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      login_codes: {
+        Row: {
+          id: string;
+          user_id: string;
+          email: string;
+          code_salt: string;
+          code_hash: string;
+          expires_at: string;
+          attempts: number;
+          verified_at: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          user_id: string;
+          email: string;
+          code_salt: string;
+          code_hash: string;
+          expires_at: string;
+          attempts?: number;
+          verified_at?: string | null;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          user_id?: string;
+          email?: string;
+          code_salt?: string;
+          code_hash?: string;
+          expires_at?: string;
+          attempts?: number;
+          verified_at?: string | null;
+          created_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "login_codes_user_id_fkey";
+            columns: ["user_id"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      branches: {
+        Row: {
+          id: string;
+          name: string;
+          email: string;
+          phone: string | null;
+          is_active: boolean;
+          cash_balance: number;
+          deleted_at: string | null;
+          is_deleted: boolean;
+          last_login: string | null;
+          last_logout: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          name: string;
+          email: string;
+          phone?: string | null;
+          is_active?: boolean;
+          cash_balance?: number;
+          deleted_at?: string | null;
+          last_login?: string | null;
+          last_logout?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          name?: string;
+          email?: string;
+          phone?: string | null;
+          is_active?: boolean;
+          cash_balance?: number;
+          deleted_at?: string | null;
+          last_login?: string | null;
+          last_logout?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      expenses: {
+        Row: {
+          id: string;
+          branch_id: string;
+          amount: number;
+          description: string;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          branch_id: string;
+          amount: number;
+          description?: string;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          branch_id?: string;
+          amount?: number;
+          description?: string;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "expenses_branch_id_fkey";
+            columns: ["branch_id"];
+            isOneToOne: false;
+            referencedRelation: "branches";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      employees: {
+        Row: {
+          id: string;
+          branch_id: string;
+          name: string;
+          matricule: string;
+          salary: number;
+          is_active: boolean;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          branch_id: string;
+          name: string;
+          matricule: string;
+          salary?: number;
+          is_active?: boolean;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          branch_id?: string;
+          name?: string;
+          matricule?: string;
+          salary?: number;
+          is_active?: boolean;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "employees_branch_id_fkey";
+            columns: ["branch_id"];
+            isOneToOne: false;
+            referencedRelation: "branches";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      services: {
+        Row: {
+          id: string;
+          branch_id: string;
+          name: string;
+          price: number;
+          has_serial: boolean;
+          serial_number: string | null;
+          deleted_at: string | null;
+          is_deleted: boolean;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          branch_id: string;
+          name: string;
+          price?: number;
+          has_serial?: boolean;
+          serial_number?: string | null;
+          deleted_at?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          branch_id?: string;
+          name?: string;
+          price?: number;
+          has_serial?: boolean;
+          serial_number?: string | null;
+          deleted_at?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "services_branch_id_fkey";
+            columns: ["branch_id"];
+            isOneToOne: false;
+            referencedRelation: "branches";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      branch_cash_log: {
+        Row: {
+          id: string;
+          branch_id: string;
+          amount: number;
+          note: string | null;
+          created_by: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          branch_id: string;
+          amount: number;
+          note?: string | null;
+          created_by?: string | null;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          branch_id?: string;
+          amount?: number;
+          note?: string | null;
+          created_by?: string | null;
+          created_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "branch_cash_log_branch_id_fkey";
+            columns: ["branch_id"];
+            isOneToOne: false;
+            referencedRelation: "branches";
+            referencedColumns: ["id"],
+          },
+          {
+            foreignKeyName: "branch_cash_log_created_by_fkey";
+            columns: ["created_by"];
+            isOneToOne: false;
+            referencedRelation: "users";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      attendance: {
+        Row: {
+          id: string;
+          date: string;
+          branch_id: string;
+          employee_id: string;
+          first_login: string;
+          last_logout: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          date: string;
+          branch_id: string;
+          employee_id: string;
+          first_login: string;
+          last_logout?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          date?: string;
+          branch_id?: string;
+          employee_id?: string;
+          first_login?: string;
+          last_logout?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "attendance_branch_id_fkey";
+            columns: ["branch_id"];
+            isOneToOne: false;
+            referencedRelation: "branches";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "attendance_employee_id_fkey";
+            columns: ["employee_id"];
+            isOneToOne: false;
+            referencedRelation: "employees";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      attendance_punches: {
+        Row: {
+          id: string;
+          branch_id: string;
+          employee_id: string;
+          punch_type: Database["public"]["Enums"]["attendance_punch_type"];
+          punched_at: string;
+        };
+        Insert: {
+          id?: string;
+          branch_id: string;
+          employee_id: string;
+          punch_type: Database["public"]["Enums"]["attendance_punch_type"];
+          punched_at?: string;
+        };
+        Update: {
+          id?: string;
+          branch_id?: string;
+          employee_id?: string;
+          punch_type?: Database["public"]["Enums"]["attendance_punch_type"];
+          punched_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "attendance_punches_branch_id_fkey";
+            columns: ["branch_id"];
+            isOneToOne: false;
+            referencedRelation: "branches";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "attendance_punches_employee_id_fkey";
+            columns: ["employee_id"];
+            isOneToOne: false;
+            referencedRelation: "employees";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      branch_user_access: {
+        Row: {
+          branch_id: string;
+          user_id: string;
+          created_at: string;
+        };
+        Insert: {
+          branch_id: string;
+          user_id: string;
+          created_at?: string;
+        };
+        Update: {
+          branch_id?: string;
+          user_id?: string;
+          created_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "branch_user_access_branch_id_fkey";
+            columns: ["branch_id"];
+            isOneToOne: false;
+            referencedRelation: "branches";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "branch_user_access_user_id_fkey";
+            columns: ["user_id"];
+            isOneToOne: false;
+            referencedRelation: "users";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+    };
     Views: Record<string, never>;
-    Functions: Record<string, never>;
-    Enums: Record<string, never>;
+    Functions: {
+      verify_login_code: {
+        Args: { p_user_id: string; p_code: string };
+        Returns: Json;
+      };
+      is_super_admin: {
+        Args: Record<PropertyKey, never>;
+        Returns: boolean;
+      };
+      is_admin: {
+        Args: Record<PropertyKey, never>;
+        Returns: boolean;
+      };
+      branch_check_in: {
+        Args: { p_branch_id: string; p_employee_id: string };
+        Returns: Json;
+      };
+      branch_check_out: {
+        Args: { p_branch_id: string; p_employee_id: string };
+        Returns: Json;
+      };
+    };
+    Enums: {
+      user_role: "super_admin" | "admin" | "branch_employee";
+      attendance_punch_type: "in" | "out";
+    };
     CompositeTypes: Record<string, never>;
   };
 };

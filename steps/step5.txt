@@ -1,0 +1,52 @@
+now i want to create login for branch employee
+
+so with email of branch and password will be created by the superAdmin , i want from you to add this option 
+in page branch details , so the super Admin can add user , this user contains the gmail of branch 
+and password writed by the SuperAdmin , and when this user login with this email 
+the same thing happend and this user has role branch or employe 
+
+11. Branch Home Page (Employee-Facing)
+11.1 Authentication & Employee Session
+Redirects unauthenticated users to the auth page; shows a loading screen while auth state resolves.
+Tracks which employee (by matricule) is currently checked in to the branch.
+If no employee is active, prompts for matricule entry.
+11.2 Welcome Header
+Branch user's name and email.
+Active employee's name (if any).
+Background image with blue overlay/gradient.
+11.3 Orders Section
+Card → navigates to /branch/orders.
+11.4 Customers Section
+Card → navigates to /branch/customers. 
+
+11. Branch Home Page (Employee-Facing)
+11.1 Authentication & Employee Session
+Redirects unauthenticated users to the auth page; shows a loading screen while auth state resolves.
+Tracks which employee (by matricule) is currently checked in to the branch.
+If no employee is active, prompts for matricule entry.
+11.2 Welcome Header
+Branch user's name and email.
+Active employee's name (if any).
+Background image with blue overlay/gradient.
+11.3 Orders Section
+Card → navigates to /branch/orders.
+11.4 Customers Section
+Card → navigates to /branch/customers.
+11.5 New Order
+"طلب جديد" button → navigates to /componentsBranchEmployee/AddOrder.
+11.6 Employee Matricule / Attendance (Check-in / Check-out)
+
+No active employee:
+
+Matricule input + "دخول" (Enter) button.
+On submit: validate (Zod) → send { matricule, action: "enter" } → on success, store as active employee and clear input; on failure, show error toast.
+
+Active employee present:
+
+Matricule input + "خروج" (Exit) button.
+Entered matricule must match the active employee's.
+On submit: validate → send { matricule, action: "leave" } → on success, clear active employee and input; on failure, show error toast.
+11.7 Cash Register Display
+Shows current branch cash (Dh), fetched by branch ID; loading indicator while fetching; shows 0 if unavailable.
+11.8 Logout
+Button → confirmation modal ("هل أنت متأكد أنك تريد تسجيل الخروج؟") → confirmed logout closes modal and logs out. 

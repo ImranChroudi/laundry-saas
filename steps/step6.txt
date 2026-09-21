@@ -1,0 +1,14 @@
+4.2 Attendance
+Attendance {
+  date ("YYYY-MM-DD")
+  branchId (ref: Branch)
+  employees: [
+    { employeeId (ref: Employee), firstLogin, lastLogout }
+  ]
+  timestamps
+} 
+
+Admin can view employee attendance for yesterday and today from the branch detail/home views. 
+
+so i want to track presence of employes , so when the employee come it can tap its presence by enter its number just one time 
+and i want to prevent to create order if there no employe registered in the actuel time 

@@ -1,0 +1,75 @@
+export type DetailBranch = {
+  id: string;
+  name: string;
+  email: string;
+  phone: string | null;
+  is_active: boolean;
+  is_deleted: boolean;
+  cash_balance: number;
+  created_at: string;
+  updated_at: string;
+};
+
+export type ExpenseRow = {
+  id: string;
+  branch_id: string;
+  amount: number;
+  description: string;
+  created_at: string;
+  updated_at: string;
+};
+
+export type EmployeeRow = {
+  id: string;
+  branch_id: string;
+  name: string;
+  matricule: string;
+  salary: number;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+};
+
+export type ServiceRow = {
+  id: string;
+  branch_id: string;
+  name: string;
+  price: number;
+  has_serial: boolean;
+  serial_number: string | null;
+  deleted_at: string | null;
+  is_deleted: boolean;
+  created_at: string;
+  updated_at: string;
+};
+
+export type CashLogRow = {
+  id: string;
+  branch_id: string;
+  amount: number;
+  note: string | null;
+  created_by: string | null;
+  created_at: string;
+};
+
+export type AttendanceRow = {
+  id: string;
+  date: string;
+  first_login: string;
+  last_logout: string | null;
+  employee: {
+    name: string;
+    matricule: string;
+    is_active: boolean;
+  } | null;
+};
+
+export type AttendancePunchRow = {
+  id: string;
+  punch_type: "in" | "out";
+  punched_at: string;
+  employee: {
+    name: string;
+    matricule: string;
+  } | null;
+};

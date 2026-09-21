@@ -1,0 +1,372 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+
+import { getProfileByUserId } from "@/lib/auth/guard";
+import { canAccessDashboard } from "@/lib/auth/roles";
+import { getDict } from "@/lib/i18n/get-dictionary";
+import { createClient } from "@/lib/supabase/server";
+import { createServiceClient } from "@/lib/supabase/service";
+import {
+  adjustCashSchema,
+  employeeIdSchema,
+  employeeSchema,
+  expenseIdSchema,
+  expenseSchema,
+  serviceIdSchema,
+  serviceSchema,
+  setEmployeeActiveSchema,
+} from "@/lib/validators/branch-operations";
+
+type BranchActionResult =
+  | { ok: true }
+  | { ok: false; error: string };
+
+/**
+ * Re-auth + role check for every mutation, mirroring `actions/branches.ts`.
+ * RLS also protects the rows, but actions never trust the UI.
+ */
+async function checkAdmin(): Promise<
+  { ok: true } | { ok: false; error: string }
+> {
+  const dict = await getDict();
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return { ok: false, error: dict.branchDetail.notAuthorized };
+
+  const profile = await getProfileByUserId(user.id);
+  if (!profile || !canAccessDashboard(profile.role)) {
+    return { ok: false, error: dict.branchDetail.notAuthorized };
+  }
+  return { ok: true };
+}
+
+/** Branch detail page (cache revalidated after any mutation there). */
+function refreshBranch(branchId: string) {
+  revalidatePath(`/admin/branches/${branchId}`);
+}
+
+// ── Expenses ────────────────────────────────────────────────────────────────
+
+export async function upsertExpenseAction(
+  input: unknown
+): Promise<BranchActionResult> {
+  const dict = await getDict();
+  const auth = await checkAdmin();
+  if (!auth.ok) return auth;
+
+  const parsed = expenseSchema(dict).safeParse(input);
+  if (!parsed.success) return { ok: false, error: dict.branchDetail.genericError };
+
+  const supabase = await createClient();
+  const { error } = await supabase.from("expenses").insert({
+    branch_id: parsed.data.branch_id,
+    amount: parsed.data.amount,
+    description: parsed.data.description,
+  });
+
+  if (error) return { ok: false, error: dict.branchDetail.genericError };
+
+  refreshBranch(parsed.data.branch_id);
+  return { ok: true };
+}
+
+export async function deleteExpenseAction(
+  input: unknown
+): Promise<BranchActionResult> {
+  const dict = await getDict();
+  const auth = await checkAdmin();
+  if (!auth.ok) return auth;
+
+  const parsed = expenseIdSchema().safeParse(input);
+  if (!parsed.success) return { ok: false, error: dict.branchDetail.genericError };
+
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("expenses")
+    .delete()
+    .eq("id", parsed.data.id)
+    .eq("branch_id", parsed.data.branch_id);
+
+  if (error) return { ok: false, error: dict.branchDetail.genericError };
+
+  refreshBranch(parsed.data.branch_id);
+  return { ok: true };
+}
+
+// ── Employees ────────────────────────────────────────────────────────────────
+
+const MATRICULE_MIN = 10000;
+const MATRICULE_MAX = 99999;
+
+function randomMatricule(): string {
+  return String(
+    MATRICULE_MIN +
+      Math.floor(Math.random() * (MATRICULE_MAX - MATRICULE_MIN + 1))
+  );
+}
+
+export async function upsertEmployeeAction(
+  input: unknown
+): Promise<BranchActionResult> {
+  const dict = await getDict();
+  const auth = await checkAdmin();
+  if (!auth.ok) return auth;
+
+  const parsed = employeeSchema(dict).safeParse(input);
+  if (!parsed.success) return { ok: false, error: dict.branchDetail.genericError };
+
+  const supabase = await createClient();
+  const { error } = await supabase.from("employees").insert({
+    branch_id: parsed.data.branch_id,
+    name: parsed.data.name,
+    salary: parsed.data.salary,
+    is_active: parsed.data.is_active,
+    matricule: randomMatricule(),
+  });
+
+  if (error) {
+    // Collision on the globally-unique 5-digit matricule -> retry with a new one.
+    if (error.code === "23505" && /employees_matricule_key/.test(error.message)) {
+      for (let attempt = 0; attempt < 5; attempt++) {
+        const { error: retryError } = await supabase.from("employees").insert({
+          branch_id: parsed.data.branch_id,
+          name: parsed.data.name,
+          salary: parsed.data.salary,
+          is_active: parsed.data.is_active,
+          matricule: randomMatricule(),
+        });
+        if (!retryError) {
+          refreshBranch(parsed.data.branch_id);
+          return { ok: true };
+        }
+        if (retryError.code !== "23505") break;
+      }
+      return { ok: false, error: dict.branchDetail.genericError };
+    }
+    return { ok: false, error: dict.branchDetail.genericError };
+  }
+
+  refreshBranch(parsed.data.branch_id);
+  return { ok: true };
+}
+
+export async function updateEmployeeAction(
+  input: unknown
+): Promise<BranchActionResult> {
+  const dict = await getDict();
+  const auth = await checkAdmin();
+  if (!auth.ok) return auth;
+
+  const parsed = employeeSchema(dict)
+    .extend({ id: employeeIdSchema().shape.id })
+    .safeParse(input);
+  if (!parsed.success) return { ok: false, error: dict.branchDetail.genericError };
+
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("employees")
+    .update({
+      name: parsed.data.name,
+      salary: parsed.data.salary,
+      is_active: parsed.data.is_active,
+    })
+    .eq("id", parsed.data.id);
+
+  if (error) return { ok: false, error: dict.branchDetail.genericError };
+
+  refreshBranch(parsed.data.branch_id);
+  return { ok: true };
+}
+
+export async function setEmployeeActiveAction(
+  input: unknown
+): Promise<BranchActionResult> {
+  const dict = await getDict();
+  const auth = await checkAdmin();
+  if (!auth.ok) return auth;
+
+  const parsed = setEmployeeActiveSchema().safeParse(input);
+  if (!parsed.success) return { ok: false, error: dict.branchDetail.genericError };
+
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("employees")
+    .update({ is_active: parsed.data.active })
+    .eq("id", parsed.data.id);
+
+  if (error) return { ok: false, error: dict.branchDetail.genericError };
+
+  refreshBranch(parsed.data.branch_id);
+  return { ok: true };
+}
+
+// ── Services ─────────────────────────────────────────────────────────────────
+
+export async function upsertServiceAction(
+  input: unknown
+): Promise<BranchActionResult> {
+  const dict = await getDict();
+  const auth = await checkAdmin();
+  if (!auth.ok) return auth;
+
+  const parsed = serviceSchema(dict).safeParse(input);
+  if (!parsed.success) return { ok: false, error: dict.branchDetail.genericError };
+
+  const supabase = await createClient();
+  const { error } = await supabase.from("services").insert({
+    branch_id: parsed.data.branch_id,
+    name: parsed.data.name,
+    price: parsed.data.price,
+    has_serial: parsed.data.has_serial,
+    serial_number: parsed.data.has_serial
+      ? parsed.data.serial_number?.trim() || null
+      : null,
+  });
+
+  if (error) return { ok: false, error: dict.branchDetail.genericError };
+
+  refreshBranch(parsed.data.branch_id);
+  return { ok: true };
+}
+
+export async function updateServiceAction(
+  input: unknown
+): Promise<BranchActionResult> {
+  const dict = await getDict();
+  const auth = await checkAdmin();
+  if (!auth.ok) return auth;
+
+  const parsed = serviceSchema(dict)
+    .extend({ id: serviceIdSchema().shape.id })
+    .safeParse(input);
+  if (!parsed.success) return { ok: false, error: dict.branchDetail.genericError };
+
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("services")
+    .update({
+      name: parsed.data.name,
+      price: parsed.data.price,
+      has_serial: parsed.data.has_serial,
+      serial_number: parsed.data.has_serial
+        ? parsed.data.serial_number?.trim() || null
+        : null,
+    })
+    .eq("id", parsed.data.id);
+
+  if (error) return { ok: false, error: dict.branchDetail.genericError };
+
+  refreshBranch(parsed.data.branch_id);
+  return { ok: true };
+}
+
+export async function softDeleteServiceAction(
+  input: unknown
+): Promise<BranchActionResult> {
+  const dict = await getDict();
+  const auth = await checkAdmin();
+  if (!auth.ok) return auth;
+
+  const parsed = serviceIdSchema().safeParse(input);
+  if (!parsed.success) return { ok: false, error: dict.branchDetail.genericError };
+
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("services")
+    .update({ deleted_at: new Date().toISOString() })
+    .eq("id", parsed.data.id)
+    .eq("branch_id", parsed.data.branch_id);
+
+  if (error) return { ok: false, error: dict.branchDetail.genericError };
+
+  refreshBranch(parsed.data.branch_id);
+  return { ok: true };
+}
+
+export async function restoreServiceAction(
+  input: unknown
+): Promise<BranchActionResult> {
+  const dict = await getDict();
+  const auth = await checkAdmin();
+  if (!auth.ok) return auth;
+
+  const parsed = serviceIdSchema().safeParse(input);
+  if (!parsed.success) return { ok: false, error: dict.branchDetail.genericError };
+
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("services")
+    .update({ deleted_at: null })
+    .eq("id", parsed.data.id)
+    .eq("branch_id", parsed.data.branch_id);
+
+  if (error) return { ok: false, error: dict.branchDetail.genericError };
+
+  refreshBranch(parsed.data.branch_id);
+  return { ok: true };
+}
+
+// ── Cash adjustments (Super Admin only) ──────────────────────────────────────
+
+export async function adjustCashAction(
+  input: unknown
+): Promise<BranchActionResult> {
+  const dict = await getDict();
+  const auth = await checkAdmin();
+  if (!auth.ok) return auth;
+
+  const parsed = adjustCashSchema(dict).safeParse(input);
+  if (!parsed.success) return { ok: false, error: dict.branchDetail.genericError };
+
+  const supabase = await createClient();
+  const { data: user } = await supabase.auth.getUser();
+  const { data: isSuper, error: superError } = await supabase.rpc(
+    "is_super_admin"
+  );
+  if (superError || !isSuper || !user.user) {
+    return { ok: false, error: dict.branchDetail.notAuthorized };
+  }
+
+  const { data: branch } = await supabase
+    .from("branches")
+    .select("cash_balance")
+    .eq("id", parsed.data.branch_id)
+    .maybeSingle();
+  if (!branch) return { ok: false, error: dict.branchDetail.genericError };
+
+  // Write through the service-role client: RLS denies inserts on
+  // branch_cash_log to authenticated users even for super admins.
+  const service = createServiceClient();
+  const delta = parsed.data.subtract
+    ? -Math.abs(parsed.data.amount)
+    : Math.abs(parsed.data.amount);
+  const newBalance = Number(branch.cash_balance) + delta;
+
+  const { error: updateError } = await service
+    .from("branches")
+    .update({ cash_balance: newBalance })
+    .eq("id", parsed.data.branch_id);
+  if (updateError) return { ok: false, error: dict.branchDetail.genericError };
+
+  const { error: logError } = await service.from("branch_cash_log").insert({
+    branch_id: parsed.data.branch_id,
+    amount: delta,
+    note: parsed.data.note?.trim() || null,
+    created_by: user.user.id,
+  });
+  if (logError) {
+    // Roll the balance back so the audit log always matches reality.
+    await service
+      .from("branches")
+      .update({ cash_balance: branch.cash_balance })
+      .eq("id", parsed.data.branch_id);
+    return { ok: false, error: dict.branchDetail.genericError };
+  }
+
+  refreshBranch(parsed.data.branch_id);
+  revalidatePath("/admin/branches");
+  return { ok: true };
+}

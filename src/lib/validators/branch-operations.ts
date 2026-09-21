@@ -1,0 +1,127 @@
+import { z } from "zod";
+
+import type { Dict } from "@/lib/i18n/dictionaries";
+
+// ── Shared UUID ──────────────────────────────────────────────────────────────
+
+const uuid = z.string().uuid();
+
+const numberAmount = (dict: Dict) => ({
+  error: dict.branchDetail.amountRequired,
+});
+
+// ── Expenses ────────────────────────────────────────────────────────────────
+
+export function expenseSchema(dict: Dict) {
+  return z.object({
+    branch_id: uuid,
+    amount: z
+      .number(numberAmount(dict))
+      .multipleOf(0.01, dict.branchDetail.amountMin)
+      .positive(dict.branchDetail.amountMin)
+      .max(1_000_000_000, dict.branchDetail.amountMax),
+    description: z
+      .string()
+      .trim()
+      .min(1, dict.branchDetail.descriptionRequired)
+      .max(200, dict.branchDetail.descriptionMax),
+  });
+}
+export type ExpenseValues = z.infer<ReturnType<typeof expenseSchema>>;
+
+export function expenseIdSchema() {
+  return z.object({
+    id: uuid,
+    branch_id: uuid,
+  });
+}
+export type ExpenseIdValues = z.infer<ReturnType<typeof expenseIdSchema>>;
+
+// ── Employees ───────────────────────────────────────────────────────────────
+
+export function employeeSchema(dict: Dict) {
+  return z.object({
+    branch_id: uuid,
+    name: z
+      .string()
+      .trim()
+      .min(1, dict.branchDetail.nameRequired)
+      .max(120, dict.branchDetail.nameMax),
+    salary: z
+      .number(numberAmount(dict))
+      .multipleOf(0.01, dict.branchDetail.amountMin)
+      .min(0, dict.branchDetail.amountMin)
+      .max(1_000_000_000, dict.branchDetail.amountMax),
+    is_active: z.boolean(),
+  });
+}
+export type EmployeeValues = z.infer<ReturnType<typeof employeeSchema>>;
+
+export function employeeIdSchema() {
+  return z.object({
+    id: uuid,
+    branch_id: uuid,
+  });
+}
+export type EmployeeIdValues = z.infer<ReturnType<typeof employeeIdSchema>>;
+
+export function setEmployeeActiveSchema() {
+  return employeeIdSchema().extend({
+    active: z.boolean(),
+  });
+}
+
+// ── Services ────────────────────────────────────────────────────────────────
+
+export function serviceSchema(dict: Dict) {
+  return z.object({
+    branch_id: uuid,
+    name: z
+      .string()
+      .trim()
+      .min(1, dict.branchDetail.nameRequired)
+      .max(120, dict.branchDetail.nameMax),
+    price: z
+      .number(numberAmount(dict))
+      .multipleOf(0.01, dict.branchDetail.amountMin)
+      .min(0, dict.branchDetail.amountMin)
+      .max(1_000_000_000, dict.branchDetail.amountMax),
+    has_serial: z.boolean(),
+    serial_number: z
+      .string()
+      .trim()
+      .max(60, dict.branchDetail.noteMax)
+      .optional()
+      .or(z.literal("")),
+  });
+}
+export type ServiceValues = z.infer<ReturnType<typeof serviceSchema>>;
+
+export function serviceIdSchema() {
+  return z.object({
+    id: uuid,
+    branch_id: uuid,
+  });
+}
+export type ServiceIdValues = z.infer<ReturnType<typeof serviceIdSchema>>;
+
+// ── Cash adjustments (Super Admin only) ─────────────────────────────────────
+
+export function adjustCashSchema(dict: Dict) {
+  return z.object({
+    branch_id: uuid,
+    amount: z
+      .number(numberAmount(dict))
+      .multipleOf(0.01, dict.branchDetail.amountMin)
+      .positive(dict.branchDetail.amountMin)
+      .max(1_000_000_000, dict.branchDetail.amountMax),
+    subtract: z.boolean(),
+    note: z
+      .string()
+      .trim()
+      .max(200, dict.branchDetail.noteMax)
+      .optional()
+      .or(z.literal("")),
+  });
+}
+export type AdjustCashValues = z.infer<ReturnType<typeof adjustCashSchema>>;

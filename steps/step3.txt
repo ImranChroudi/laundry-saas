@@ -1,0 +1,31 @@
+7.2 Branches
+branches
+--------
+id UUID primary key
+name TEXT
+email TEXT
+phone TEXT
+is_active BOOLEAN
+is_deleted BOOLEAN
+created_at TIMESTAMPTZ
+updated_at TIMESTAMPTZ
+last_login TIMESTAMPTZ
+last_logout TIMESTAMPTZ
+
+Avoid storing a branch password here.
+
+If a branch has its own login identity, connect it to an Auth user through a separate relation:
+
+branch_accounts
+--------------
+branch_id UUID
+user_id UUID
+
+However, I recommend that actual employees log in as users and then receive access to one or more branches. 
+
+3.2 Branch CRUD (Admin)
+Create new branch.
+Edit branch.
+Deactivate branch (isActive toggle).
+Delete branch (soft delete via isDeleted).
+View all branches in a table with Edit / Deactivate / Delete actions. 

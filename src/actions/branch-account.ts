@@ -1,0 +1,125 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+
+import { getProfileByUserId } from "@/lib/auth/guard";
+import { canAccessDashboard } from "@/lib/auth/roles";
+import { getDict } from "@/lib/i18n/get-dictionary";
+import { createClient } from "@/lib/supabase/server";
+import { createServiceClient } from "@/lib/supabase/service";
+import { branchUserPasswordSchema } from "@/lib/validators/branch-account";
+
+type BranchAccountResult =
+  | { ok: true }
+  | { ok: false; error: string };
+
+/**
+ * Branch logins are sensitive: creating/resetting a branch account changes
+ * who can authenticate against a branch's email. Restricted to super admins.
+ */
+async function checkSuperAdmin(): Promise<
+  { ok: true } | { ok: false; error: string }
+> {
+  const dict = await getDict();
+  const supabase = await createClient();
+
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return { ok: false, error: dict.branchDetail.notAuthorized };
+
+  const profile = await getProfileByUserId(user.id);
+  if (!profile || !canAccessDashboard(profile.role)) {
+    return { ok: false, error: dict.branchDetail.notAuthorized };
+  }
+
+  const { data: isSuper, error } = await supabase.rpc("is_super_admin");
+  if (error || !isSuper) {
+    return { ok: false, error: dict.branchDetail.notAuthorized };
+  }
+  return { ok: true };
+}
+
+export async function createBranchUserAction(
+  input: unknown
+): Promise<BranchAccountResult> {
+  const dict = await getDict();
+  const auth = await checkSuperAdmin();
+  if (!auth.ok) return auth;
+
+  const parsed = branchUserPasswordSchema(dict).safeParse(input);
+  if (!parsed.success) {
+    return { ok: false, error: parsed.error.issues[0].message };
+  }
+
+  const supabase = await createClient();
+  const { data: branch } = await supabase
+    .from("branches")
+    .select("id, name, email")
+    .eq("id", parsed.data.branch_id)
+    .maybeSingle();
+  if (!branch) return { ok: false, error: dict.branchDetail.genericError };
+
+  const service = createServiceClient();
+
+  const { data: user, error: createError } =
+    await service.auth.admin.createUser({
+      email: branch.email.toLowerCase(),
+      password: parsed.data.password,
+      email_confirm: true,
+      user_metadata: { full_name: branch.name },
+    });
+
+  if (createError || !user.user) {
+    if (/user_already_exists|already registered/i.test(createError?.message ?? "")) {
+      return { ok: false, error: dict.branchDetail.emailTaken };
+    }
+    return { ok: false, error: dict.branchDetail.genericError };
+  }
+
+  const { error: accessError } = await service
+    .from("branch_user_access")
+    .insert({ branch_id: branch.id, user_id: user.user.id });
+
+  if (accessError) {
+    // Do not leave an orphan auth user behind if the link fails.
+    await service.auth.admin.deleteUser(user.user.id);
+    return { ok: false, error: dict.branchDetail.genericError };
+  }
+
+  revalidatePath(`/admin/branches/${branch.id}`);
+  return { ok: true };
+}
+
+export async function resetBranchUserPasswordAction(
+  input: unknown
+): Promise<BranchAccountResult> {
+  const dict = await getDict();
+  const auth = await checkSuperAdmin();
+  if (!auth.ok) return auth;
+
+  const parsed = branchUserPasswordSchema(dict).safeParse(input);
+  if (!parsed.success) {
+    return { ok: false, error: parsed.error.issues[0].message };
+  }
+
+  const supabase = await createClient();
+  const { data: userRow } = await supabase
+    .from("branch_user_access")
+    .select("user_id")
+    .eq("branch_id", parsed.data.branch_id)
+    .maybeSingle();
+
+  if (!userRow) {
+    return { ok: false, error: dict.branchDetail.noAccountToReset };
+  }
+
+  const service = createServiceClient();
+  const { error } = await service.auth.admin.updateUserById(userRow.user_id, {
+    password: parsed.data.password,
+  });
+  if (error) return { ok: false, error: dict.branchDetail.genericError };
+
+  revalidatePath(`/admin/branches/${parsed.data.branch_id}`);
+  return { ok: true };
+}
