@@ -1,0 +1,289 @@
+## CustomersScreen — Customer Management Page
+
+### 1. Purpose of the Page
+
+`CustomersScreen` is the **customer management interface for a branch employee**.
+
+It allows the branch employee to:
+
+* View the customers belonging to the branch.
+* Search for customers.
+* Add a new customer.
+* Edit an existing customer's information.
+* Delete a customer.
+* Navigate through customers using pagination.
+
+Each customer contains basic information such as:
+
+* Customer name
+* Phone number
+* Unique customer ID
+* branch ID (come from the current branch)
+
+The page is designed to centralize customer management so that customers can later be reused when creating orders.
+
+---
+
+## 2. Customer List
+
+When the page loads, it retrieves customers from the backend according to:
+
+* Current page
+* Number of customers per page
+* Search query
+
+The page displays **20 customers per page**.
+
+Each customer is displayed as a card containing:
+
+* Customer name
+* Customer ID
+* Phone number
+* Edit button
+* Delete button
+
+If there are no customers matching the current search, the page displays an empty-state message indicating that there are no customers.
+
+---
+
+## 3. Customer Search
+
+At the top of the page there is a search field:
+
+> "ابحث عن عميل..."
+
+The employee can use it to search for customers.
+
+When the search query changes, the pagination automatically returns to **page 1** so that the search starts from the beginning of the customer results.
+
+The backend is responsible for returning the customers matching the search query.
+
+---
+
+## 4. Adding a Customer
+
+The employee can click:
+
+> "إضافة عميل"
+
+This opens a modal containing a customer creation form.
+
+The form contains:
+
+* Customer name
+* Phone number
+
+The data is validated using `customerSchema` before being sent to the backend.
+
+### Successful creation
+
+After the customer is successfully created:
+
+1. A success notification is displayed.
+2. The backend-generated `customerId` is displayed.
+3. The customer can then be identified using this unique ID.
+
+The customer ID is therefore an important identifier that can later be used when creating orders.
+
+### Failed creation
+
+If the backend rejects the creation, an error toast is displayed with the backend error message when available.
+
+---
+
+## 5. Editing a Customer
+
+Each customer has an **Edit** action.
+
+When the employee chooses to edit a customer:
+
+1. The selected customer's ID is stored.
+2. The existing name and phone are loaded into the form.
+3. The edit modal is opened.
+4. The employee can modify the information.
+5. The data is validated again.
+6. The updated information is sent to the backend.
+
+After a successful update:
+
+* The edit modal closes.
+* The selected customer is cleared.
+* A success notification confirms that the customer information was updated.
+
+The customer's unique ID itself is not edited; only the customer's information such as name and phone is modified.
+
+---
+
+## 6. Deleting a Customer
+
+Each customer also has a **Delete** action.
+
+The application does not delete the customer immediately.
+
+Instead, it first displays a confirmation dialog:
+
+> "هل أنت متأكد أنك تريد حذف هذا الزبون؟"
+
+The employee must confirm the deletion.
+
+After confirmation:
+
+1. The customer's ID is sent to the backend.
+2. A full-screen loading indicator is displayed while deletion is processing.
+3. On success, a success notification is shown.
+4. On failure, an error notification is displayed.
+
+This confirmation step prevents accidental customer deletion.
+
+---
+
+## 7. Form Validation
+
+Both creation and editing use the same validation rules defined by `customerSchema`.
+
+Validation errors are stored per field and displayed directly below the corresponding input.
+
+For example:
+
+* Invalid/missing customer name → name error.
+* Invalid phone number → phone error.
+
+When the employee modifies a field that previously contained an error, that field's error is cleared.
+
+---
+
+## 8. Modal Management
+
+The page uses separate modals for:
+
+### Add Customer
+
+Used to create a new customer.
+
+### Edit Customer
+
+Used to modify an existing customer.
+
+### Delete Confirmation
+
+Used to confirm that the employee really wants to delete the selected customer.
+
+Closing the add/edit modal resets:
+
+* Form data
+* Validation errors
+* Generated customer ID
+* Modal state
+
+This prevents old form information from appearing when another customer operation starts.
+
+---
+
+## 9. Pagination
+
+The customer list is paginated.
+
+The page size is:
+
+**20 customers per page**
+
+At the bottom, the employee can navigate using:
+
+* `Prev`
+* `Next`
+
+The current position is displayed as:
+
+> `current page / total pages`
+
+For example:
+
+> `2 / 5`
+
+The `Prev` button is disabled on the first page.
+
+The `Next` button is disabled on the last page.
+
+Pagination is also automatically reset to page 1 whenever the search query changes.
+
+---
+
+## 10. Loading States
+
+The page handles different loading states:
+
+### Loading customers
+
+A loader is displayed while customer data is being retrieved.
+
+### Adding customer
+
+The submit button enters a pending state while the customer is being created.
+
+### Updating customer
+
+The edit submit button enters a pending state while the customer is being updated.
+
+### Deleting customer
+
+A full-screen loader is displayed while the deletion request is being processed.
+
+This prevents the employee from thinking an operation failed simply because the backend is still processing it.
+
+---
+
+## 11. Main Business Flow
+
+The overall customer workflow is:
+
+**Branch Employee → Customers Page → Search/View Customers →**
+
+* **Add Customer**
+  → Enter name + phone
+  → Validate
+  → Create customer
+  → Receive customer ID
+
+or
+
+* **Edit Customer**
+  → Select customer
+  → Modify name/phone
+  → Validate
+  → Update customer
+
+or
+
+* **Delete Customer**
+  → Select customer
+  → Confirmation
+  → Delete customer
+
+---
+
+## 12. Relationship With Orders
+
+Customers are an important part of the laundry order workflow.
+
+A customer created from this page can later be selected or searched when creating an order.
+
+The customer information can therefore be used by the order system to associate:
+
+**Customer → Orders → Services → Payment/Delivery**
+
+The `customerId` provides a stable way to identify the customer even when multiple customers have similar names or phone numbers.
+
+---
+
+## 13. Important Architecture Concept
+
+This page is primarily responsible for the **frontend customer-management workflow**.
+
+The actual persistence and business operations are handled through backend mutations/queries:
+
+* Get customers by branch
+* Add customer
+* Update customer
+* Delete customer
+
+The page manages the user experience, form state, validation, modal state, pagination, search, and feedback messages.
