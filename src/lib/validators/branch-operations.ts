@@ -125,3 +125,50 @@ export function adjustCashSchema(dict: Dict) {
   });
 }
 export type AdjustCashValues = z.infer<ReturnType<typeof adjustCashSchema>>;
+
+// ── Orders ────────────────────────────────────────────────────────────────────
+
+export function orderItemSchema(dict: Dict) {
+  return z.object({
+    service_id: uuid,
+    service_name: z.string().trim().min(1, dict.branchDetail.nameRequired).max(120, dict.branchDetail.nameMax),
+    unit_price: z.number(numberAmount(dict)).multipleOf(0.01, dict.branchDetail.amountMin).min(0, dict.branchDetail.amountMin).max(1_000_000_000, dict.branchDetail.amountMax),
+    quantity: z.number().int().positive(dict.branchDetail.amountMin).max(10000, dict.branchDetail.amountMax),
+    serial_number: z.number().int().positive().optional(),
+    basket_numbers: z.array(z.string().trim().min(1).max(50)).optional(),
+  });
+}
+export type OrderItemValues = z.infer<ReturnType<typeof orderItemSchema>>;
+
+export function orderSchema(dict: Dict) {
+  return z.object({
+    branch_id: uuid,
+    customer_id: uuid.optional().nullable(),
+    employee_id: uuid.optional().nullable(),
+    status: z.enum(["pending", "ready", "completed", "cancelled"]).default("pending"),
+    paid: z.boolean().default(false),
+    payment_method: z.enum(["cash", "card", "other"]).default("cash"),
+    delivery: z.boolean().default(false),
+    delivery_price: z.number(numberAmount(dict)).multipleOf(0.01, dict.branchDetail.amountMin).min(0, dict.branchDetail.amountMin).max(1_000_000_000, dict.branchDetail.amountMax).default(0),
+    delivery_address: z.string().trim().max(500, dict.branchDetail.noteMax).optional().nullable(),
+    items: z.array(orderItemSchema(dict)).min(1, dict.orders.atLeastOneService),
+    subtotal: z.number(numberAmount(dict)).multipleOf(0.01, dict.branchDetail.amountMin).min(0, dict.branchDetail.amountMin).max(1_000_000_000, dict.branchDetail.amountMax),
+    total_price: z.number(numberAmount(dict)).multipleOf(0.01, dict.branchDetail.amountMin).min(0, dict.branchDetail.amountMin).max(1_000_000_000, dict.branchDetail.amountMax),
+  });
+}
+export type OrderValues = z.infer<ReturnType<typeof orderSchema>>;
+
+export function orderIdSchema() {
+  return z.object({
+    id: uuid,
+    branch_id: uuid,
+  });
+}
+export type OrderIdValues = z.infer<ReturnType<typeof orderIdSchema>>;
+
+export function updateOrderSchema(dict: Dict) {
+  return orderSchema(dict).extend({
+    id: uuid,
+  });
+}
+export type UpdateOrderValues = z.infer<ReturnType<typeof updateOrderSchema>>;

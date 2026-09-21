@@ -2,6 +2,7 @@ import { AdminNav } from "@/components/admin/admin-nav";
 import { SignOutButton } from "@/components/auth/sign-out-button";
 import { requireAdmin } from "@/lib/auth/guard";
 import { getDict } from "@/lib/i18n/get-dictionary";
+import { ShoppingBag } from "lucide-react";
 
 export default async function AdminLayout({
   children,
@@ -13,10 +14,15 @@ export default async function AdminLayout({
 
   return (
     <div className="flex min-h-dvh flex-col">
-      <header className="flex items-center justify-between border-b bg-card px-4 py-3">
-        <span className="font-heading text-lg font-semibold">{dict.brand}</span>
+      <header className="sticky top-0 z-40 flex items-center justify-between border-b bg-background/80 px-4 py-3 backdrop-blur-md supports-backdrop-filter:backdrop-blur-md">
+        <div className="flex items-center gap-2.5">
+          <span className="grid size-8 place-items-center rounded-xl bg-gradient-to-br from-primary to-secondary text-primary-foreground">
+            <ShoppingBag className="size-4" />
+          </span>
+          <span className="font-heading text-lg font-semibold">{dict.brand}</span>
+        </div>
         <div className="flex items-center gap-3">
-          <span className="text-muted-foreground text-sm">
+          <span className="text-muted-foreground hidden text-sm sm:inline">
             {profile.full_name || profile.id.slice(0, 8)}
           </span>
           <SignOutButton label={dict.common.signOut} />

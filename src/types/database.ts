@@ -1,7 +1,7 @@
 /**
  * Database type tree for the Supabase project.
  *
- * Generated from `supabase/migrations/*.sql` (0001–0006).
+ * Generated from `supabase/migrations/*.sql` (0001–0008).
  * Re-run `npx supabase gen types typescript --local > src/types/database.ts`
  * (or the remote equivalent) after schema changes to regenerate.
  */
@@ -29,7 +29,7 @@ export type Database = {
           updated_at: string;
         };
         Insert: {
-          id: string;
+          id?: string;
           full_name?: string;
           phone?: string | null;
           role?: Database["public"]["Enums"]["user_role"];
@@ -76,7 +76,7 @@ export type Database = {
           email: string;
           code_salt: string;
           code_hash: string;
-          expires_at: string;
+          expires_at?: string;
           attempts?: number;
           verified_at?: string | null;
           created_at?: string;
@@ -425,6 +425,213 @@ export type Database = {
             isOneToOne: false;
             referencedRelation: "users";
             referencedColumns: ["id"];
+          },
+        ];
+      };
+      customers: {
+        Row: {
+          id: string;
+          branch_id: string;
+          name: string;
+          phone: string | null;
+          deleted_at: string | null;
+          is_deleted: boolean;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          branch_id: string;
+          name: string;
+          phone?: string | null;
+          deleted_at?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          branch_id?: string;
+          name?: string;
+          phone?: string | null;
+          deleted_at?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "customers_branch_id_fkey";
+            columns: ["branch_id"];
+            isOneToOne: false;
+            referencedRelation: "branches";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      orders: {
+        Row: {
+          id: string;
+          order_number: number;
+          branch_id: string;
+          customer_id: string | null;
+          employee_id: string | null;
+          status: string;
+          paid: boolean;
+          payment_method: string | null;
+          delivery: boolean;
+          delivery_price: number;
+          delivery_address: string | null;
+          subtotal: number;
+          total_price: number;
+          created_at: string;
+          updated_at: string;
+          completed_at: string | null;
+        };
+        Insert: {
+          id?: string;
+          order_number: number;
+          branch_id: string;
+          customer_id?: string | null;
+          employee_id?: string | null;
+          status?: string;
+          paid?: boolean;
+          payment_method?: string | null;
+          delivery?: boolean;
+          delivery_price?: number;
+          delivery_address?: string | null;
+          subtotal?: number;
+          total_price?: number;
+          created_at?: string;
+          updated_at?: string;
+          completed_at?: string | null;
+        };
+        Update: {
+          id?: string;
+          order_number?: number;
+          branch_id?: string;
+          customer_id?: string | null;
+          employee_id?: string | null;
+          status?: string;
+          paid?: boolean;
+          payment_method?: string | null;
+          delivery?: boolean;
+          delivery_price?: number;
+          delivery_address?: string | null;
+          subtotal?: number;
+          total_price?: number;
+          updated_at?: string;
+          completed_at?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "orders_branch_id_fkey";
+            columns: ["branch_id"];
+            isOneToOne: false;
+            referencedRelation: "branches";
+            referencedColumns: ["id"],
+          },
+          {
+            foreignKeyName: "orders_customer_id_fkey";
+            columns: ["customer_id"];
+            isOneToOne: false;
+            referencedRelation: "customers";
+            referencedColumns: ["id"],
+          },
+          {
+            foreignKeyName: "orders_employee_id_fkey";
+            columns: ["employee_id"];
+            isOneToOne: false;
+            referencedRelation: "employees";
+            referencedColumns: ["id"],
+          },
+        ];
+      };
+      order_items: {
+        Row: {
+          id: string;
+          order_id: string;
+          service_id: string;
+          service_name: string;
+          unit_price: number;
+          quantity: number;
+          serial_number: number | null;
+          basket_numbers: string[] | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          order_id: string;
+          service_id: string;
+          service_name: string;
+          unit_price: number;
+          quantity: number;
+          serial_number?: number | null;
+          basket_numbers?: string[] | null;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          order_id?: string;
+          service_id?: string;
+          service_name?: string;
+          unit_price?: number;
+          quantity?: number;
+          serial_number?: number | null;
+          basket_numbers?: string[] | null;
+          created_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "order_items_order_id_fkey";
+            columns: ["order_id"];
+            isOneToOne: false;
+            referencedRelation: "orders";
+            referencedColumns: ["id"],
+          },
+          {
+            foreignKeyName: "order_items_service_id_fkey";
+            columns: ["service_id"];
+            isOneToOne: false;
+            referencedRelation: "services";
+            referencedColumns: ["id"],
+          },
+        ];
+      };
+      basket_occupied: {
+        Row: {
+          id: string;
+          branch_id: string;
+          basket_number: string;
+          order_item_id: string;
+          occupied_at: string;
+        };
+        Insert: {
+          id?: string;
+          branch_id: string;
+          basket_number: string;
+          order_item_id: string;
+          occupied_at?: string;
+        };
+        Update: {
+          id?: string;
+          branch_id?: string;
+          basket_number?: string;
+          order_item_id?: string;
+          occupied_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "basket_occupied_branch_id_fkey";
+            columns: ["branch_id"];
+            isOneToOne: false;
+            referencedRelation: "branches";
+            referencedColumns: ["id"],
+          },
+          {
+            foreignKeyName: "basket_occupied_order_item_id_fkey";
+            columns: ["order_item_id"];
+            isOneToOne: false;
+            referencedRelation: "order_items";
+            referencedColumns: ["id"],
           },
         ];
       };

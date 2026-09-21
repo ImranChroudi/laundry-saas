@@ -1,0 +1,549 @@
+## Add Order Page
+
+This page allows a branch employee to **create a new laundry order or edit an existing order**.
+
+The employee can select a customer, choose one or more laundry services, assign baskets/serial numbers, specify quantities, add delivery information, mark the order as paid, calculate the total price, and finally create or update the order.
+
+### 1. Create or Edit Mode
+
+The page supports two modes:
+
+* **Create mode:** Create a completely new customer order.
+* **Edit mode:** If an existing order is passed through the navigation parameters, load its information into the form and allow the employee to modify it.
+
+When editing an order, the existing:
+
+* Customer name
+* Customer phone
+* Customer ID
+* Services
+* Delivery information
+* Payment status
+* Prices
+
+are loaded automatically.
+
+The submit button changes accordingly:
+
+* `إضافة الطلب` → create a new order.
+* `تحديث الطلب` → update an existing order.
+
+---
+
+### 2. Customer Selection
+
+The employee can identify the customer in two ways.
+
+#### Search by Customer ID
+
+There is an input for the customer's unique ID/number.
+
+The employee enters the customer number and presses the search button.
+
+The application then requests the customer's information from the backend and automatically fills:
+
+* Customer name
+* Customer phone
+
+When a customer ID is being used, the name and phone fields become disabled because they come from the customer's existing record.
+
+#### Search by Name or Phone
+
+If the employee does not use a customer ID, they can manually enter:
+
+* Customer name
+* Customer phone
+
+As they type, the application searches the branch's customers and displays matching customers in a dropdown list.
+
+The employee can select a customer from the list.
+
+When selected, the application fills:
+
+* Customer ID
+* Customer name
+* Customer phone
+
+---
+
+### 3. Available Services
+
+The page retrieves the services available for the current branch from the backend.
+
+Examples could include different laundry/cleaning services.
+
+Each service appears as a selectable button.
+
+When the employee selects a service:
+
+* The service becomes highlighted.
+* Its price is loaded.
+* Its name is stored.
+* Its serial number is determined.
+* The employee can then specify the quantity and basket information.
+
+Only services configured for the current branch are displayed.
+
+If no services are available, display:
+
+`لا توجد خدمات متاحة`
+
+---
+
+### 4. Service Quantity
+
+After selecting a service, the employee can enter the number of items.
+
+Example:
+
+* Service: Washing
+* Quantity: `5`
+
+The service price is multiplied by the quantity.
+
+For example:
+
+`20 DH × 5 = 100 DH`
+
+The calculated price is stored for that service in the order.
+
+---
+
+### 5. Serial Number
+
+Each service/item can have a serial number.
+
+The application automatically handles serial numbers when the same service is added multiple times.
+
+For example:
+
+* Service A → serial `1`
+* Service A → serial `2`
+* Service A → serial `3`
+
+When an existing service is added again, the application looks at the previous serial number and increments it.
+
+This helps identify and track individual service batches/items.
+
+---
+
+### 6. Basket Management
+
+The laundry branch uses baskets to organize customer items.
+
+After selecting a service, the employee can enter a basket number.
+
+The employee can add multiple basket numbers to the service.
+
+Example:
+
+`Basket 12`
+`Basket 15`
+`Basket 18`
+
+The system prevents the same basket from being used if it is already registered as occupied/used.
+
+If a basket is already being used, display an error message.
+
+The employee can also remove a basket from the current service by pressing its basket number.
+
+When a service is removed from the order, its baskets become available again.
+
+---
+
+### 7. Add Multiple Services
+
+An order can contain multiple services.
+
+For example, one customer order could contain:
+
+* Washing → 3 items
+* Ironing → 5 items
+* Dry cleaning → 2 items
+
+The employee selects a service, enters its quantity/baskets, and presses:
+
+`إضافة خدمة أخرى`
+
+The service is added to the order's service list.
+
+The service input fields are then reset so another service can be added.
+
+---
+
+### 8. Payment Status
+
+The order contains a payment switch:
+
+`هل تم الدفع؟`
+
+The employee can indicate whether the customer has already paid.
+
+The value is stored as a boolean:
+
+* `true` → Paid
+* `false` → Not paid
+
+---
+
+### 9. Delivery
+
+The employee can enable delivery using:
+
+`هل تريد التوصيل ؟`
+
+If delivery is disabled:
+
+* No delivery information is required.
+
+If delivery is enabled, two additional fields appear:
+
+#### Delivery Price
+
+The employee enters the delivery cost.
+
+Example:
+
+`20 DH`
+
+#### Delivery Address
+
+The employee enters the customer's delivery address.
+
+The delivery price is then included in the final order total.
+
+---
+
+### 10. Price Calculation
+
+The page automatically calculates the order price.
+
+There are three important calculations.
+
+#### Services Total
+
+The application adds the prices of all services.
+
+Example:
+
+* Washing = 100 DH
+* Ironing = 50 DH
+
+Services total:
+
+`150 DH`
+
+#### Delivery Price
+
+If delivery is enabled, the delivery price is added.
+
+Example:
+
+`20 DH`
+
+#### Final Total
+
+The final price is:
+
+`Services Total + Delivery Price`
+
+Example:
+
+`150 + 20 = 170 DH`
+
+The price summary displays:
+
+* Service price
+* Delivery price, if applicable
+* Total amount
+
+---
+
+### 11. Order Services Table
+
+After services are added, they appear in a table.
+
+Each row represents one service entry.
+
+The table displays:
+
+* Quantity
+* Serial number
+* Basket numbers
+* Price
+* Service name
+* Delete button
+
+Example:
+
+| Quantity | Serial | Basket | Price | Service |
+| -------- | ------ | ------ | ----- | ------- |
+| 3x       | 1      | 12,15  | 60 DH | Washing |
+| 2x       | 2      | 18     | 40 DH | Ironing |
+
+The employee can delete a service from the order.
+
+When a service is deleted:
+
+* It is removed from the order.
+* Its baskets become available again.
+
+---
+
+### 12. Validation
+
+The page uses **Zod schemas** to validate the order and individual services.
+
+There are two main validation schemas:
+
+* `orderSchema`
+* `serviceSchema`
+
+The system validates things such as:
+
+* Customer information
+* Customer ID
+* Services
+* Quantity
+* Basket information
+* Delivery information
+* Other required order fields
+
+Validation errors are displayed directly near the relevant fields.
+
+---
+
+### 13. Create Order
+
+When the employee presses:
+
+`إضافة الطلب`
+
+the application:
+
+1. Validates the order.
+2. Calculates the service total.
+3. Calculates the delivery price.
+4. Calculates the final total.
+5. Sends the order to the backend.
+6. Shows a success message if the operation succeeds.
+7. Sends an SMS to the customer containing:
+
+   * Order confirmation.
+   * Order number.
+   * Total amount.
+   * Payment status.
+8. Returns the employee to the previous page.
+
+---
+
+### 14. Update Existing Order
+
+When the page is in edit mode and the employee presses:
+
+`تحديث الطلب`
+
+the application:
+
+1. Validates the modified order.
+2. Recalculates the prices.
+3. Sends the updated order to the backend using the order ID.
+4. Shows a success notification.
+5. Returns to the previous screen.
+
+---
+
+### 15. Reset Form
+
+The `إعادة` button completely resets the current form.
+
+It clears:
+
+* Customer information
+* Customer ID
+* Services
+* Delivery information
+* Payment status
+* Selected service
+* Basket numbers
+* Validation errors
+
+This allows the employee to start a new order from scratch.
+
+---
+
+### 16. Loading and Error Handling
+
+The page uses loading indicators while backend operations are running.
+
+For example:
+
+* Creating an order.
+* Updating an order.
+* Searching for a customer.
+* Loading branch services.
+* Loading baskets.
+
+If an API request fails, the application displays a Toast notification containing the error message.
+
+---
+
+### 17. Responsive Layout
+
+The page supports both portrait and landscape orientations.
+
+In portrait mode, fields are generally displayed vertically.
+
+In landscape mode, some fields are placed side-by-side to make better use of the wider screen.
+
+The page also uses `KeyboardAvoidingView` so that the keyboard does not hide the input fields when the employee is typing.
+
+---
+
+## Overall Purpose
+
+This page is the **central order-entry screen for a laundry branch**.
+
+The normal workflow is:
+
+**Select customer → Select service → Enter quantity → Assign baskets → Add more services if needed → Choose payment status → Choose delivery if needed → Review total → Create/update order.**
+
+The page connects the branch employee to the backend for:
+
+* Customers
+* Branch services
+* Baskets
+* Orders
+* Order updates
+* Customer SMS notifications
+
+In short, it is the **complete point-of-sale/order creation interface for processing a customer's laundry order at a branch**.
+
+
+CREATE TABLE orders (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+
+    order_number BIGINT NOT NULL,
+
+    branch_id UUID NOT NULL REFERENCES branches(id),
+    customer_id UUID REFERENCES customers(id),
+    employee_id UUID REFERENCES employees(id),
+
+    status VARCHAR(20) NOT NULL DEFAULT 'pending',
+    -- pending | ready | completed | cancelled
+
+    paid BOOLEAN NOT NULL DEFAULT FALSE,
+    payment_method VARCHAR(20) DEFAULT 'cash',
+
+    delivery BOOLEAN NOT NULL DEFAULT FALSE,
+    delivery_price NUMERIC(10,2) NOT NULL DEFAULT 0,
+    delivery_address TEXT,
+
+    subtotal NUMERIC(10,2) NOT NULL DEFAULT 0,
+    total_price NUMERIC(10,2) NOT NULL DEFAULT 0,
+
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    completed_at TIMESTAMPTZ
+); 
+
+CREATE TABLE order_items (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+
+    order_id UUID NOT NULL
+        REFERENCES orders(id)
+        ON DELETE CASCADE,
+
+    service_id UUID NOT NULL
+        REFERENCES services(id),
+
+    -- Snapshot of the service at order creation
+    service_name VARCHAR(255) NOT NULL,
+    unit_price NUMERIC(10,2) NOT NULL,
+
+    quantity INTEGER NOT NULL DEFAULT 1,
+
+    serial_number INTEGER,
+    basket_numbers List of basket number if the user enter it so it is otionel
+
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+
+ORDER
+────────────────────────
+Order #1254
+Customer: Ahmed
+Branch: Tangier 1
+Employee: Imran
+
+Status: pending
+Paid: true
+Delivery: false
+
+Subtotal: 140 Dh
+Total: 140 Dh
+
+
+ORDER_ITEMS
+────────────────────────
+
+Item 1
+Service: Shirt
+Price: 20 Dh
+Quantity: 3
+Serial: 101
+
+Baskets:
+  12
+  13
+
+
+Item 2
+Service: Pants
+Price: 40 Dh
+Quantity: 2
+Serial: 102
+
+Baskets:
+  15
+
+
+CREATE TABLE basket_occupied (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+
+    branch_id UUID NOT NULL
+        REFERENCES branches(id),
+
+    basket_number VARCHAR(50) NOT NULL,
+
+    order_item_id UUID NOT NULL
+        REFERENCES order_items(id)
+        ON DELETE CASCADE,
+
+    occupied_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    UNIQUE (branch_id, basket_number)
+);
+
+If it succeeds:
+
+🟢 Basket 25 assigned
+
+If PostgreSQL returns a unique constraint violation:
+
+🔴 Basket 25 is already occupied 
+
+SELECT id
+FROM basket_occupied
+WHERE branch_id = $1
+AND basket_number = $2;
+
+| Order operation | `order_item_baskets`                             | `basket_occupied`        |
+| --------------- | ------------------------------------------------ | ------------------------ |
+| Create          | Add                                              | Add                      |
+| Update basket   | Update/add history                               | Release old + occupy new |
+| Complete        | Keep                                             | Remove                   |
+| Delete          | Remove                                           | Remove                   |
+| Cancel          | Keep or remove, depending on your history policy | Remove                   |
+ 

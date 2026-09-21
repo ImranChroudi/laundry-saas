@@ -1,4 +1,6 @@
+import { BranchNav } from "@/components/branch/branch-nav";
 import { requireBranch } from "@/lib/auth/guard";
+import { getDict } from "@/lib/i18n/get-dictionary";
 
 /**
  * Every /branch/** page sits behind the employee gate:
@@ -9,10 +11,13 @@ export default async function BranchLayout({
 }: {
   children: React.ReactNode;
 }) {
-  await requireBranch();
+  const [session, dict] = await Promise.all([requireBranch(), getDict()]);
   return (
-    <div className="mx-auto w-full max-w-lg px-4 py-6 sm:max-w-xl">
-      {children}
+    <div className="flex min-h-dvh flex-col">
+      <BranchNav dict={dict} branchName={session.branch?.name ?? null} />
+      <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-6 sm:px-6 sm:py-8">
+        {children}
+      </main>
     </div>
   );
 }

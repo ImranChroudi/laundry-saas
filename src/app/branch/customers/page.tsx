@@ -1,26 +1,39 @@
-import { Clock } from "lucide-react";
-import Link from "next/link";
+import type { Metadata } from "next";
 
 import { requireBranch } from "@/lib/auth/guard";
 import { getDict } from "@/lib/i18n/get-dictionary";
+import { createClient } from "@/lib/supabase/server";
+import { CustomersBoard } from "./customers-board";
 
 export const dynamic = "force-dynamic";
 
-export default async function ComingSoonPage() {
-  await requireBranch();
-  const dict = await getDict();
+export const metadata: Metadata = {
+  title: "العملاء — غسيل ملابس",
+};
+
+export default async function CustomersPage() {
+  const [session, dict] = await Promise.all([requireBranch(), getDict()]);
+
+  let customers: {
+    id: string;
+    branch_id: string;
+    name: string;
+    phone: string | null;
+    created_at: string;
+    deleted_at: string | null;
+  }[] = [];
+
+  if (session.branch) {
+    const supabase = await createClient();
+    const { data } = await supabase
+      .from("customers")
+      .select("id, branch_id, name, phone, created_at, deleted_at")
+      .eq("branch_id", session.branch.id)
+      .order("created_at", { ascending: false });
+    customers = data ?? [];
+  }
 
   return (
-    <div className="grid min-h-[60vh] place-items-center">
-      <div className="grid max-w-sm gap-3 rounded-2xl border bg-card/60 p-10 text-center">
-        <Clock className="text-muted-foreground mx-auto size-8" />
-        <p className="text-muted-foreground text-sm">{dict.branchHome.comingSoon}</p>
-        <div>
-          <Link href="/branch" className="text-sm underline">
-            {dict.common.back}
-          </Link>
-        </div>
-      </div>
-    </div>
+    <CustomersBoard dict={dict} customers={customers} />
   );
 }
