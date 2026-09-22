@@ -10,6 +10,8 @@ import {
   CreditCard,
   Loader2,
   ReceiptText,
+  MessageCircle,
+  Smartphone,
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -37,11 +39,33 @@ import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
 import { Separator } from "@/components/ui/separator";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { Checkbox } from "@/components/ui/checkbox";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { formatMoney } from "@/lib/format";
 import { cn } from "cn";
 import type { Dict } from "@/lib/i18n/dictionaries";
 
-import { createOrderAction, updateOrderAction } from "@/actions/orders";
+import {
+  createOrderAction,
+  getOrderNotificationAction,
+  updateOrderAction,
+} from "@/actions/orders";
+import {
+  buildSmsUrl,
+  buildWhatsAppUrl,
+  generateOrderMessage,
+  normalizeMoroccanPhone,
+  readNotifyPref,
+  saveNotifyPref,
+  type NotifyMethod,
+} from "@/lib/order-notification";
 
 type Service = {
   id: string;
@@ -163,6 +187,12 @@ export function AddOrderForm({
 
   const [submitting, setSubmitting] = useState(false);
   const [validationErrors, setValidationErrors] = useState<Record<string, string>>({});
+
+  // Post-creation customer notification (WhatsApp / SMS)
+  const [notifyOpen, setNotifyOpen] = useState(false);
+  const [notifyPhone, setNotifyPhone] = useState<string | null>(null);
+  const [notifyMessage, setNotifyMessage] = useState("");
+  const [rememberPref, setRememberPref] = useState(false);
 
   // Get selected service
   const selectedService = useMemo(
@@ -442,8 +472,14 @@ export function AddOrderForm({
           ? o.updatedSuccess
           : o.createdSuccessNumber.replace("{number}", String(result.orderNumber))
       );
-      router.push("/branch/orders");
-      router.refresh();
+
+      if (isEditMode || !result.orderId || !result.orderNumber) {
+        router.push("/branch/orders");
+        router.refresh();
+        return;
+      }
+
+      await openCreationNotification(result.orderId);
     } catch {
       toast.error(o.genericError);
     } finally {
@@ -464,6 +500,7 @@ export function AddOrderForm({
     setBasketNumbers([]);
     setNewBasketNumber("");
     setBasketError(null);
+    setValidationErrors({});
     setOrderItems([]);
     setItemsSerialCounters({});
     setPaid(false);
@@ -471,7 +508,85 @@ export function AddOrderForm({
     setDelivery(false);
     setDeliveryPrice(0);
     setDeliveryAddress("");
-    setValidationErrors({});
+    setNotifyPhone(null);
+    setNotifyMessage("");
+    setNotifyOpen(false);
+    setRememberPref(false);
+  };
+
+  const finishAndLeave = () => {
+    router.push("/branch/orders");
+    router.refresh();
+  };
+
+  const openNotifChannel = (method: NotifyMethod, phone: string, message: string) => {
+    const url =
+      method === "whatsapp"
+        ? buildWhatsAppUrl(phone, message)
+        : buildSmsUrl(phone, message);
+    if (method === "whatsapp") {
+      window.open(url, "_blank", "noopener,noreferrer");
+    } else {
+      window.location.href = url;
+    }
+  };
+
+  const applyNotifyPref = (method: NotifyMethod) => {
+    if (rememberPref) saveNotifyPref(employeeId, method);
+  };
+
+  const sendNotify = async (method: NotifyMethod) => {
+    if (!notifyPhone || !notifyMessage) {
+      finishAndLeave();
+      return;
+    }
+    applyNotifyPref(method);
+    openNotifChannel(method, notifyPhone, notifyMessage);
+    toast(method === "whatsapp" ? o.notifyOpeningWhatsapp : o.notifyOpeningSms, {
+      duration: 4000,
+    });
+    setNotifyOpen(false);
+    finishAndLeave();
+  };
+
+  const openCreationNotification = async (orderId: string) => {
+    // Fetch the actual saved order + customer so the message matches the DB.
+    const res = await getOrderNotificationAction(orderId);
+    if (!res.ok) {
+      finishAndLeave();
+      return;
+    }
+
+    const { order } = res;
+    const message = generateOrderMessage({
+      customerName: order.customer_name,
+      orderNumber: order.order_number,
+      totalAmount: order.total_price,
+      paid: order.paid,
+    });
+
+    const phone = normalizeMoroccanPhone(order.customer_phone);
+    if (!phone) {
+      toast.error(o.notifyNoPhone);
+      finishAndLeave();
+      return;
+    }
+
+    // Employee preference: auto-open the preferred channel when set.
+    const pref = readNotifyPref(employeeId);
+    if (pref) {
+      openNotifChannel(pref, phone, message);
+      toast(pref === "whatsapp" ? o.notifyOpeningWhatsapp : o.notifyOpeningSms, {
+        duration: 4000,
+      });
+      finishAndLeave();
+      return;
+    }
+
+    // No saved preference → ask the employee how to send the message.
+    setNotifyPhone(phone);
+    setNotifyMessage(message);
+    setNotifyOpen(true);
   };
 
   return (
@@ -988,6 +1103,74 @@ export function AddOrderForm({
           </Button>
         </div>
       </form>
+
+      <Dialog open={notifyOpen} onOpenChange={(open) => !open && finishAndLeave()}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <MessageCircle className="size-5 text-primary" />
+              {o.notifyTitle}
+            </DialogTitle>
+            <DialogDescription>{o.notifyDescription}</DialogDescription>
+          </DialogHeader>
+
+          {notifyPhone && (
+            <div className="grid gap-3">
+              <div className="flex items-center justify-between rounded-xl bg-muted/50 px-3 py-2.5">
+                <span className="text-muted-foreground text-xs">
+                  {o.notifyPhoneLabel}
+                </span>
+                <span dir="ltr" className="text-sm font-medium">
+                  {notifyPhone}
+                </span>
+              </div>
+              <div className="rounded-xl bg-muted/40 p-3">
+                <p className="text-muted-foreground mb-1.5 text-xs">
+                  {o.notifyMessagePreview}
+                </p>
+                <pre
+                  dir="ltr"
+                  className="whitespace-pre-wrap rounded-lg bg-background/60 p-3 font-sans text-xs leading-relaxed"
+                >
+                  {notifyMessage}
+                </pre>
+              </div>
+
+              <label className="flex cursor-pointer items-center gap-2 text-sm">
+                <Checkbox
+                  checked={rememberPref}
+                  onCheckedChange={(v) => setRememberPref(v === true)}
+                />
+                {o.notifyRemember}
+              </label>
+            </div>
+          )}
+
+          <DialogFooter className="gap-2">
+            <Button
+              variant="outline"
+              size="lg"
+              className="flex-1"
+              onClick={() => sendNotify("whatsapp")}
+            >
+              <MessageCircle className="size-5 text-[#25D366]" />
+              WhatsApp
+            </Button>
+            <Button
+              variant="outline"
+              size="lg"
+              className="flex-1"
+              onClick={() => sendNotify("sms")}
+            >
+              <Smartphone className="size-5 text-primary" />
+              SMS
+            </Button>
+            <Button variant="ghost" onClick={finishAndLeave} className="col-span-2">
+              {o.notifyLater}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

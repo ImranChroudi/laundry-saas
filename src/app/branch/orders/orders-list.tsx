@@ -27,6 +27,7 @@ import {
   UserRound,
   Banknote,
   ShoppingBasket,
+  Settings2,
 } from "lucide-react";
 import { useState, useMemo, useTransition } from "react";
 import { toast } from "sonner";
@@ -57,6 +58,11 @@ import {
 } from "@/components/ui/alert-dialog";
 import { formatMoney } from "@/lib/format";
 import type { Dict } from "@/lib/i18n/dictionaries";
+import {
+  readNotifyPref,
+  saveNotifyPref,
+  type NotifyMethod,
+} from "@/lib/order-notification";
 
 import {
   deleteOrderAction,
@@ -144,11 +150,13 @@ export function OrdersList({
   dict,
   orders,
   branchId,
+  employeeId,
   employeePhones,
 }: {
   dict: Dict;
   orders: Order[];
   branchId: string;
+  employeeId: string;
   employeePhones: Record<string, string | null>;
 }) {
   const o = dict.orders;
@@ -169,6 +177,7 @@ export function OrdersList({
   const [finishing, setFinishing] = useState(false);
   const [payingId, setPayingId] = useState<string | null>(null);
   const [currentPage, setCurrentPage] = useState(1);
+  const [prefOpen, setPrefOpen] = useState(false);
   const itemsPerPage = 10;
   const startTransition = useTransition()[1];
 
@@ -338,6 +347,16 @@ export function OrdersList({
           >
             <RefreshCw />
             <span className="hidden sm:inline">{o.refresh}</span>
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            className="text-muted-foreground"
+            onClick={() => setPrefOpen(true)}
+            title={o.notifyPrefTitle}
+          >
+            <Settings2 />
+            <span className="hidden sm:inline">{o.notifyPrefTitle}</span>
           </Button>
           <Link href="/branch/orders/new">
             <Button size="lg">
@@ -783,6 +802,50 @@ export function OrdersList({
               }}
             />
           ) : null}
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={prefOpen} onOpenChange={setPrefOpen}>
+        <DialogContent className="sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Settings2 className="size-5 text-primary" />
+              {o.notifyPrefTitle}
+            </DialogTitle>
+          </DialogHeader>
+          <p className="text-muted-foreground text-sm">{o.notifyPrefDescription}</p>
+          <div className="grid gap-2">
+            {(
+              [
+                { value: null, label: o.notifyPrefAsk },
+                { value: "whatsapp" as const, label: o.notifyPrefWhatsapp },
+                { value: "sms" as const, label: o.notifyPrefSms },
+              ] as Array<{ value: NotifyMethod | null; label: string }>
+            ).map((opt) => {
+              const active = readNotifyPref(employeeId) === opt.value;
+              return (
+                <Button
+                  key={opt.label}
+                  type="button"
+                  variant={active ? "default" : "outline"}
+                  size="lg"
+                  className="justify-start"
+                  onClick={() => {
+                    saveNotifyPref(employeeId, opt.value);
+                    toast.success(o.notifyPrefSaved);
+                    setPrefOpen(false);
+                  }}
+                >
+                  {opt.value === "whatsapp" ? (
+                    <MessageCircle className="size-4 text-[#25D366]" />
+                  ) : opt.value === "sms" ? (
+                    <Smartphone className="size-4 text-primary" />
+                  ) : null}
+                  {opt.label}
+                </Button>
+              );
+            })}
+          </div>
         </DialogContent>
       </Dialog>
     </div>

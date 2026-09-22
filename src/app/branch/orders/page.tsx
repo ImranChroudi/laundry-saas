@@ -122,6 +122,7 @@ export default async function OrdersPage() {
       dict={dict}
       orders={annotatedOrders}
       branchId={branchId}
+      employeeId={session.profile.id}
       employeePhones={employeePhones}
     />
   );

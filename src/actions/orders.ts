@@ -346,6 +346,59 @@ export async function updateOrderAction(
   return { ok: true, orderId: parsed.data.id };
 }
 
+// ── Get Order Notification Data (after creation, before sending an SMS/WhatsApp) ──
+// Returns the freshly-created order together with its customer so the
+// notification message reflects the actual saved values.
+
+export async function getOrderNotificationAction(
+  orderId: string
+): Promise<
+  | {
+      ok: true;
+      order: {
+        order_number: number;
+        total_price: number;
+        paid: boolean;
+        customer_name: string | null;
+        customer_phone: string | null;
+      };
+    }
+  | { ok: false; error: string }
+> {
+  const dict = await getDict();
+  const scope = await getBranchScope();
+  if (!scope.ok) return scope;
+
+  const supabase = await createClient();
+
+  const { data: order, error } = await supabase
+    .from("orders")
+    .select(`
+      order_number,
+      total_price,
+      paid,
+      customers (name, phone)
+    `)
+    .eq("id", orderId)
+    .eq("branch_id", scope.branchId)
+    .single();
+
+  if (error || !order) {
+    return { ok: false, error: dict.orders.notFound };
+  }
+
+  return {
+    ok: true,
+    order: {
+      order_number: order.order_number,
+      total_price: order.total_price,
+      paid: order.paid,
+      customer_name: order.customers?.name ?? null,
+      customer_phone: order.customers?.phone ?? null,
+    },
+  };
+}
+
 // ── Get Order (for editing) ──────────────────────────────────────────────────
 
 export async function getOrderAction(
