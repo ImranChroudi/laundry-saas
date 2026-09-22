@@ -308,27 +308,7 @@ export function BranchHome({
               </CardContent>
             </Card>
 
-            <Card
-              className="animate-fade-in-up bg-gradient-to-br from-info/5 to-transparent transition-shadow hover:shadow-card-hover"
-              style={{ animationDelay: "120ms" }}
-            >
-              <CardHeader className="flex flex-row items-center gap-3 space-y-0 pb-3">
-                <span className="grid size-10 place-items-center rounded-xl bg-info/10 text-info">
-                  <User className="size-5" />
-                </span>
-                <CardTitle className="text-sm text-muted-foreground font-medium">
-                  {d.activeEmployeeLabel}
-                </CardTitle>
-              </CardHeader>
-              <CardContent>
-                <p className="text-2xl font-bold tabular-nums">
-                  {presentToday}
-                  <span className="text-muted-foreground ms-1 text-sm font-normal">
-                    / {employees.filter((e) => e.is_active).length}
-                  </span>
-                </p>
-              </CardContent>
-            </Card>
+        
           </div>
 
           <div className="grid gap-4 sm:grid-cols-3">

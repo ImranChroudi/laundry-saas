@@ -21,15 +21,17 @@ export default async function VerifyPage() {
   const dict = await getDict();
 
   return (
-    <>
-      <h1 className="font-heading text-xl font-semibold">{dict.verify.title}</h1>
-      <p className="mt-1 mb-6 text-muted-foreground text-sm">
-        {dict.verify.description}{" "}
-        <span dir="ltr" className="font-medium">
-          {maskEmail(email)}
-        </span>
-      </p>
+    <div className="grid gap-6">
+      <div className="space-y-1.5">
+        <h1 className="font-heading text-2xl font-bold">{dict.verify.title}</h1>
+        <p className="text-muted-foreground text-sm">
+          {dict.verify.description}{" "}
+          <span dir="ltr" className="font-medium">
+            {maskEmail(email)}
+          </span>
+        </p>
+      </div>
       <VerifyForm dict={dict} />
-    </>
+    </div>
   );
 }

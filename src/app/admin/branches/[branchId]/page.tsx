@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 
 import { BranchDetailBoard } from "./branch-detail-board";
-import type { AttendanceRow } from "./types";
+import type { AttendanceRow, RecentOrderRow } from "./types";
 
 import { requireAdmin } from "@/lib/auth/guard";
 import { utcToday, utcYesterday } from "@/lib/dates";
@@ -37,11 +37,12 @@ export default async function BranchDetailPage({
     attendanceResult,
     punchesResult,
     isSuperResult,
+    ordersResult,
   ] = await Promise.all([
     supabase
       .from("branches")
       .select(
-        "id, name, email, phone, is_active, is_deleted, cash_balance, created_at, updated_at"
+        "id, name, email, phone, is_active, is_deleted, cash_balance, created_at, updated_at, last_login, last_logout"
       )
       .eq("id", branchId)
       .maybeSingle(),
@@ -87,21 +88,53 @@ export default async function BranchDetailPage({
       .order("punched_at", { ascending: false })
       .limit(25),
     supabase.rpc("is_super_admin"),
+    supabase
+      .from("orders")
+      .select(
+        "order_number, status, paid, total_price, created_at, customer:customers(name, phone)"
+      )
+      .eq("branch_id", branchId)
+      .order("created_at", { ascending: false })
+      .limit(10),
   ]);
 
-  if (!branch || branchError) notFound();
+  if (branchError || !branch) {
+    if (branchError) {
+      console.error(
+        `[branch-detail] branch query failed for ${branchId}`,
+        branchError
+      );
+    }
+    notFound();
+  }
 
-  const hasError = !![
-    branchError,
-    employeesResult.error,
-    servicesResult.error,
-    expensesResult.error,
-    logsResult.error,
-    accessResult.error,
-    attendanceResult.error,
-    punchesResult.error,
-    isSuperResult.error,
-  ].find(Boolean);
+  const errors = {
+    employees: !!employeesResult.error,
+    services: !!servicesResult.error,
+    expenses: !!expensesResult.error,
+    cashLog: !!logsResult.error,
+    access: !!accessResult.error,
+    attendance: !!attendanceResult.error,
+    punches: !!punchesResult.error,
+    orders: !!ordersResult.error,
+    permissions: !!isSuperResult.error,
+  };
+
+  for (const [key, result] of Object.entries({
+    employees: employeesResult,
+    services: servicesResult,
+    expenses: expensesResult,
+    cashLog: logsResult,
+    access: accessResult,
+    attendance: attendanceResult,
+    punches: punchesResult,
+    orders: ordersResult,
+    permissions: isSuperResult,
+  }) as [keyof typeof errors, { error: unknown }][]) {
+    if (result.error) {
+      console.error(`[branch-detail] ${key} query failed for ${branchId}`, result.error);
+    }
+  }
 
   const attendanceRows = (attendanceResult.data ?? []) as AttendanceRow[];
   const todayAttendance = attendanceRows.filter((row) => row.date === today);
@@ -117,12 +150,13 @@ export default async function BranchDetailPage({
       services={servicesResult.data ?? []}
       expenses={expensesResult.data ?? []}
       logs={logsResult.data ?? []}
+      orders={(ordersResult.data ?? []) as RecentOrderRow[]}
       todayAttendance={todayAttendance}
       yesterdayAttendance={yesterdayAttendance}
       punches={punchesResult.data ?? []}
       canAdjustCash={isSuperResult.data === true}
       accountHasUser={(accessResult.data?.length ?? 0) > 0}
-      initialError={hasError ? dict.branchDetail.genericError : null}
+      errors={errors}
     />
   );
 }

@@ -8,6 +8,20 @@ export type DetailBranch = {
   cash_balance: number;
   created_at: string;
   updated_at: string;
+  last_login: string | null;
+  last_logout: string | null;
+};
+
+export type RecentOrderRow = {
+  order_number: number;
+  status: string;
+  paid: boolean;
+  total_price: number;
+  created_at: string;
+  customer: {
+    name: string;
+    phone: string | null;
+  } | null;
 };
 
 export type ExpenseRow = {

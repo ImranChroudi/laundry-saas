@@ -145,6 +145,80 @@ export type Database = {
         };
         Relationships: [];
       };
+      branch_order_counters: {
+        Row: {
+          id: string;
+          branch_id: string;
+          current_order_number: number;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          branch_id: string;
+          current_order_number?: number;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          branch_id?: string;
+          current_order_number?: number;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "branch_order_counters_branch_id_fkey";
+            columns: ["branch_id"];
+            isOneToOne: false;
+            referencedRelation: "branches";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      branch_order_counter_audit: {
+        Row: {
+          id: string;
+          branch_id: string;
+          previous_value: number;
+          new_value: number;
+          changed_by: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          branch_id: string;
+          previous_value: number;
+          new_value: number;
+          changed_by?: string | null;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          branch_id?: string;
+          previous_value?: number;
+          new_value?: number;
+          changed_by?: string | null;
+          created_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "branch_order_counter_audit_branch_id_fkey";
+            columns: ["branch_id"];
+            isOneToOne: false;
+            referencedRelation: "branches";
+            referencedColumns: ["id"],
+          },
+          {
+            foreignKeyName: "branch_order_counter_audit_changed_by_fkey";
+            columns: ["changed_by"];
+            isOneToOne: false;
+            referencedRelation: "auth.users";
+            referencedColumns: ["id"],
+          },
+        ];
+      };
       expenses: {
         Row: {
           id: string;
@@ -485,6 +559,7 @@ export type Database = {
           created_at: string;
           updated_at: string;
           completed_at: string | null;
+          customer_warned_at: string | null;
         };
         Insert: {
           id?: string;
@@ -503,6 +578,7 @@ export type Database = {
           created_at?: string;
           updated_at?: string;
           completed_at?: string | null;
+          customer_warned_at?: string | null;
         };
         Update: {
           id?: string;
@@ -520,6 +596,7 @@ export type Database = {
           total_price?: number;
           updated_at?: string;
           completed_at?: string | null;
+          customer_warned_at?: string | null;
         };
         Relationships: [
           {
@@ -656,6 +733,14 @@ export type Database = {
       };
       branch_check_out: {
         Args: { p_branch_id: string; p_employee_id: string };
+        Returns: Json;
+      };
+      next_branch_order_number: {
+        Args: { p_branch_id: string };
+        Returns: number;
+      };
+      increase_order_counter: {
+        Args: { p_branch_id: string; p_new_value: number };
         Returns: Json;
       };
     };

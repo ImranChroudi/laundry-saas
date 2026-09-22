@@ -24,13 +24,15 @@ export default async function ResetPasswordPage({
   }
 
   return (
-    <>
-      <h1 className="font-heading text-xl font-semibold">{dict.reset.title}</h1>
-      <p className="mt-1 mb-6 text-muted-foreground text-sm">
-        {dict.reset.description}
-      </p>
+    <div className="grid gap-6">
+      <div className="space-y-1.5">
+        <h1 className="font-heading text-2xl font-bold">{dict.reset.title}</h1>
+        <p className="text-muted-foreground text-sm">
+          {dict.reset.description}
+        </p>
+      </div>
       <ResetPasswordForm dict={dict} code={code} />
-    </>
+    </div>
   );
 }
 

@@ -2,7 +2,6 @@
 
 import { useState, useCallback, useMemo } from "react";
 import {
-  Search,
   Plus,
   Trash2,
   X,
@@ -20,13 +19,6 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import {
   Table,
   TableBody,
@@ -138,7 +130,6 @@ export function AddOrderForm({
     return counters;
   }, [initialItems]);
 
-  const [customerId, setCustomerId] = useState(() => initialCustomer?.id ?? "");
   const [customerName, setCustomerName] = useState(() => initialCustomer?.name ?? "");
   const [customerPhone, setCustomerPhone] = useState(() => initialCustomer?.phone ?? "");
   const [selectedCustomerId, setSelectedCustomerId] = useState<string | null>(
@@ -146,8 +137,6 @@ export function AddOrderForm({
   );
   const [searchResults, setSearchResults] = useState<Customer[]>([]);
   const [showSearchResults, setShowSearchResults] = useState(false);
-  const [searchQuery, setSearchQuery] = useState("");
-  const [searching, setSearching] = useState(false);
 
   const [selectedServiceId, setSelectedServiceId] = useState<string | null>(null);
   const [quantity, setQuantity] = useState(1);
@@ -201,57 +190,53 @@ export function AddOrderForm({
     [itemsSerialCounters]
   );
 
-  // Customer search by ID
-  const handleCustomerIdSearch = async () => {
-    if (!customerId.trim()) return;
-    setSearching(true);
-    setValidationErrors((prev) => ({ ...prev, customerId: "" }));
+  // Services without a serial number require at least one basket.
+  const serviceRequiresBasket = !!selectedService && !selectedService.has_serial;
+  const serviceRdyToAdd =
+    !!selectedService &&
+    quantity >= 1 &&
+    (!serviceRequiresBasket || basketNumbers.length > 0);
 
-    const cust = customers.find((c) => c.id === customerId.trim());
-    if (cust) {
-      setSelectedCustomerId(cust.id);
-      setCustomerName(cust.name);
-      setCustomerPhone(cust.phone || "");
-      setSearchResults([]);
-      setShowSearchResults(false);
-    } else {
-      setValidationErrors((prev) => ({
-        ...prev,
-        customerId: o.noCustomersFound,
-      }));
-    }
-    setSearching(false);
-  };
+  // Live lookup while typing name or phone. Suggestions are for picking an
+  // EXISTING customer; when nothing matches, the customer is auto-created on save.
+  const handleCustomerSearch = (
+    field: "name" | "phone",
+    name: string,
+    phone: string
+  ) => {
+    if (field === "name") setCustomerName(name);
+    else setCustomerPhone(phone);
+    setSelectedCustomerId(null);
+    setValidationErrors((prev) => ({
+      ...prev,
+      customer: "",
+      customerName: "",
+      customerPhone: "",
+    }));
 
-  // Customer search by name/phone
-  const handleNamePhoneSearch = async (query: string) => {
-    setSearchQuery(query);
-    if (!query.trim() || query.length < 2) {
+    const q = (field === "name" ? name : phone).trim().toLowerCase();
+    if (q.length < 2) {
       setSearchResults([]);
       setShowSearchResults(false);
       return;
     }
 
-    setSearching(true);
-    const results = customers.filter(
-      (c) =>
-        c.name.toLowerCase().includes(query.toLowerCase()) ||
-        c.phone?.toLowerCase().includes(query.toLowerCase())
+    const results = customers.filter((c) =>
+      field === "name"
+        ? c.name.toLowerCase().includes(q)
+        : !!c.phone && c.phone.toLowerCase().includes(q)
     );
     setSearchResults(results.slice(0, 10));
     setShowSearchResults(true);
-    setSearching(false);
   };
 
   const selectCustomer = (customer: Customer) => {
     setSelectedCustomerId(customer.id);
-    setCustomerId(customer.id);
     setCustomerName(customer.name);
     setCustomerPhone(customer.phone || "");
     setSearchResults([]);
     setShowSearchResults(false);
-    setSearchQuery("");
-    setValidationErrors((prev) => ({ ...prev, customerId: "", customerName: "", customerPhone: "" }));
+    setValidationErrors((prev) => ({ ...prev, customer: "", customerName: "", customerPhone: "" }));
   };
 
   // Service selection
@@ -302,6 +287,12 @@ export function AddOrderForm({
     setBasketNumbers((prev) => [...prev, newBasketNumber.trim()]);
     setNewBasketNumber("");
     setBasketError(null);
+    setValidationErrors((prev) => {
+      const next = { ...prev };
+      delete next.baskets;
+      delete next.services;
+      return next;
+    });
   };
 
   const handleRemoveBasket = (basket: string) => {
@@ -321,6 +312,15 @@ export function AddOrderForm({
 
     const service = services.find((s) => s.id === selectedServiceId);
     if (!service) return;
+
+    // Services without a serial number require at least one basket.
+    if (!service.has_serial && basketNumbers.length === 0) {
+      setValidationErrors((prev) => ({
+        ...prev,
+        baskets: o.validation.basketRequired,
+      }));
+      return;
+    }
 
     const serial = service.has_serial ? getNextSerial(selectedServiceId) : undefined;
 
@@ -354,6 +354,8 @@ export function AddOrderForm({
       const next = { ...prev };
       delete next.service;
       delete next.quantity;
+      delete next.services;
+      delete next.baskets;
       return next;
     });
   };
@@ -367,8 +369,13 @@ export function AddOrderForm({
   const validateForm = () => {
     const errors: Record<string, string> = {};
 
-    if (!selectedCustomerId && (!customerName.trim() || !customerPhone.trim())) {
-      errors.customer = o.validation.customerRequired;
+    if (!selectedCustomerId) {
+      if (!customerName.trim()) {
+        errors.customerName = o.validation.customerRequired;
+      }
+      if (!customerPhone.trim()) {
+        errors.customerPhone = o.validation.customerPhoneRequired;
+      }
     }
 
     if (orderItems.length === 0) {
@@ -397,6 +404,8 @@ export function AddOrderForm({
     const payload = {
       branch_id: branchId,
       customer_id: selectedCustomerId,
+      customer_name: selectedCustomerId ? null : customerName.trim() || null,
+      customer_phone: selectedCustomerId ? null : customerPhone.trim() || null,
       employee_id: employeeId,
       status: "pending" as const,
       paid,
@@ -428,7 +437,11 @@ export function AddOrderForm({
         return;
       }
 
-      toast.success(isEditMode ? o.updatedSuccess : o.createdSuccess);
+      toast.success(
+        isEditMode
+          ? o.updatedSuccess
+          : o.createdSuccessNumber.replace("{number}", String(result.orderNumber))
+      );
       router.push("/branch/orders");
       router.refresh();
     } catch {
@@ -440,13 +453,11 @@ export function AddOrderForm({
 
   // Reset form
   const handleReset = () => {
-    setCustomerId("");
     setCustomerName("");
     setCustomerPhone("");
     setSelectedCustomerId(null);
     setSearchResults([]);
     setShowSearchResults(false);
-    setSearchQuery("");
     setSelectedServiceId(null);
     setQuantity(1);
     setSerialNumber(null);
@@ -499,71 +510,70 @@ export function AddOrderForm({
             </CardTitle>
           </CardHeader>
           <CardContent className="grid gap-4">
-            {/* Search by Customer ID */}
-            <div className="grid gap-2 sm:grid-cols-3">
-              <div className="sm:col-span-2">
-                <Label htmlFor="customer-id">{o.customerId}</Label>
-                <div className="flex gap-2">
-                  <Input
-                    id="customer-id"
-                    value={customerId}
-                    onChange={(e) => {
-                      setCustomerId(e.target.value);
-                      setValidationErrors((prev) => ({ ...prev, customerId: "" }));
-                    }}
-                    placeholder={o.customerIdPlaceholder}
-                    disabled={!!selectedCustomerId}
-                  />
-                  <Button
-                    type="button"
-                    onClick={handleCustomerIdSearch}
-                    disabled={searching || !!selectedCustomerId || !customerId.trim()}
-                  >
-                    {searching ? <Loader2 className="size-4 animate-spin" /> : <Search className="size-4" />}
-                  </Button>
-                </div>
-                {validationErrors.customerId && (
-                  <p className="text-destructive text-sm">{validationErrors.customerId}</p>
+            {/* Customer Name + Phone (auto-match existing or create new) */}
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div>
+                <Label htmlFor="customer-name">{o.customerName}</Label>
+                <Input
+                  id="customer-name"
+                  value={customerName}
+                  onChange={(e) => handleCustomerSearch("name", e.target.value, customerPhone)}
+                  placeholder={o.customerNamePlaceholder}
+                  disabled={!!selectedCustomerId}
+                  autoComplete="off"
+                />
+                {validationErrors.customerName && (
+                  <p className="text-destructive text-sm">{validationErrors.customerName}</p>
+                )}
+              </div>
+              <div>
+                <Label htmlFor="customer-phone">{o.customerPhone}</Label>
+                <Input
+                  id="customer-phone"
+                  value={customerPhone}
+                  onChange={(e) => handleCustomerSearch("phone", customerName, e.target.value)}
+                  placeholder={o.customerPhonePlaceholder}
+                  disabled={!!selectedCustomerId}
+                  autoComplete="off"
+                  dir="ltr"
+                  className="text-start"
+                  inputMode="tel"
+                />
+                {validationErrors.customerPhone && (
+                  <p className="text-destructive text-sm">{validationErrors.customerPhone}</p>
                 )}
               </div>
             </div>
 
-            {/* Search by Name/Phone */}
-            <div>
-              <Label>{o.searchByNameOrPhone}</Label>
-              <div className="relative">
-                <Input
-                  value={searchQuery}
-                  onChange={(e) => handleNamePhoneSearch(e.target.value)}
-                  placeholder={o.customerNamePlaceholder}
-                  disabled={!!selectedCustomerId}
-                />
-                {showSearchResults && searchResults.length > 0 && (
-                  <div className="shadow-card absolute z-10 mt-1 max-h-60 w-full overflow-y-auto rounded-xl border bg-popover">
-                    {searchResults.map((cust) => (
-                      <button
-                        key={cust.id}
-                        type="button"
-                        className="flex w-full cursor-pointer flex-col items-start gap-0.5 border-b px-3 py-2 text-start transition-colors last:border-b-0 hover:bg-accent"
-                        onClick={() => selectCustomer(cust)}
-                      >
-                        <span className="text-sm font-medium">{cust.name}</span>
-                        {cust.phone && (
-                          <span className="text-muted-foreground text-xs" dir="ltr">
-                            {cust.phone}
-                          </span>
-                        )}
-                      </button>
-                    ))}
-                    {searchResults.length === 0 && (
-                      <div className="text-muted-foreground px-3 py-2 text-sm">
-                        {o.noCustomersFound}
-                      </div>
+            {/* Live suggestions while typing */}
+            {showSearchResults && searchResults.length > 0 && (
+              <div className="shadow-card z-10 -mt-1 rounded-xl border bg-popover">
+                {searchResults.map((cust) => (
+                  <button
+                    key={cust.id}
+                    type="button"
+                    className="flex w-full cursor-pointer flex-col items-start gap-0.5 border-b px-3 py-2 text-start transition-colors last:border-b-0 hover:bg-accent"
+                    onClick={() => selectCustomer(cust)}
+                  >
+                    <span className="text-sm font-medium">{cust.name}</span>
+                    {cust.phone && (
+                      <span className="text-muted-foreground text-xs" dir="ltr">
+                        {cust.phone}
+                      </span>
                     )}
-                  </div>
-                )}
+                  </button>
+                ))}
               </div>
-            </div>
+            )}
+
+            {showSearchResults &&
+              searchResults.length === 0 &&
+              (customerName.trim() || customerPhone.trim()) ? (
+              <p className="text-muted-foreground flex items-center gap-1.5 text-xs">
+                <Plus className="size-3.5" />
+                {o.autoCreateHint}
+              </p>
+            ) : null}
 
             {/* Selected Customer Display */}
             {selectedCustomerId && (
@@ -587,7 +597,6 @@ export function AddOrderForm({
                   size="sm"
                   onClick={() => {
                     setSelectedCustomerId(null);
-                    setCustomerId("");
                     setCustomerName("");
                     setCustomerPhone("");
                   }}
@@ -709,6 +718,11 @@ export function AddOrderForm({
                         onChange={(e) => {
                           setNewBasketNumber(e.target.value);
                           setBasketError(null);
+                          setValidationErrors((prev) => {
+                            const next = { ...prev };
+                            delete next.baskets;
+                            return next;
+                          });
                         }}
                         placeholder={o.basketNumberPlaceholder}
                         className="w-32"
@@ -729,10 +743,21 @@ export function AddOrderForm({
                     </div>
                   </div>
                   {basketError && <p className="text-destructive text-sm">{basketError}</p>}
+                  {validationErrors.baskets && (
+                    <p className="text-destructive text-sm">{validationErrors.baskets}</p>
+                  )}
+                  {serviceRequiresBasket && basketNumbers.length === 0 && !validationErrors.baskets ? (
+                    <p className="text-muted-foreground text-sm">{o.basketRequiredHint}</p>
+                  ) : null}
                 </div>
 
                 <div className="sm:col-span-2 lg:col-span-4">
-                  <Button type="button" onClick={handleAddService} className="w-full">
+                  <Button
+                    type="button"
+                    onClick={handleAddService}
+                    disabled={!serviceRdyToAdd}
+                    className="w-full"
+                  >
                     <Plus className="size-4 mr-2" />
                     {o.addService}
                   </Button>
@@ -742,6 +767,13 @@ export function AddOrderForm({
                 </div>
               </div>
             )}
+
+            {validationErrors.services ? (
+              <p className="animate-fade-in-up border-destructive/30 bg-destructive/5 flex items-center gap-2 rounded-xl border px-3 py-2.5 text-sm text-destructive">
+                <ReceiptText className="size-4 shrink-0" />
+                {validationErrors.services}
+              </p>
+            ) : null}
           </CardContent>
         </Card>
 
@@ -757,8 +789,8 @@ export function AddOrderForm({
               </CardTitle>
             </CardHeader>
             <CardContent>
-              <ScrollArea className="max-h-64">
-                <Table>
+              <ScrollArea className="max-h-64 overflow-x-auto">
+                <Table className="min-w-[640px]">
                   <TableHeader>
                     <TableRow>
                       <TableHead>{o.orderTable.quantity}</TableHead>
@@ -787,7 +819,7 @@ export function AddOrderForm({
                             <span className="text-muted-foreground">-</span>
                           )}
                         </TableCell>
-                        <TableCell>
+                        <TableCell className="whitespace-nowrap">
                           {formatMoney(dict, item.unit_price * item.quantity)} {o.currency}
                         </TableCell>
                         <TableCell className="font-medium">{item.service_name}</TableCell>
@@ -831,19 +863,7 @@ export function AddOrderForm({
                   onCheckedChange={setPaid}
                 />
               </div>
-              <div>
-                <Label>{o.paymentMethod}</Label>
-                <Select value={paymentMethod} onValueChange={(v) => setPaymentMethod(v as "cash" | "card" | "other")}>
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="cash">{o.paymentMethodCash}</SelectItem>
-                    <SelectItem value="card">{o.paymentMethodCard}</SelectItem>
-                    <SelectItem value="other">{o.paymentMethodOther}</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
+              
             </CardContent>
           </Card>
 

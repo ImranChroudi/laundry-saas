@@ -144,6 +144,8 @@ export function orderSchema(dict: Dict) {
   return z.object({
     branch_id: uuid,
     customer_id: uuid.optional().nullable(),
+    customer_name: z.string().trim().max(120, dict.branchDetail.nameMax).optional().nullable(),
+    customer_phone: z.string().trim().max(30, dict.branchDetail.nameMax).optional().nullable(),
     employee_id: uuid.optional().nullable(),
     status: z.enum(["pending", "ready", "completed", "cancelled"]).default("pending"),
     paid: z.boolean().default(false),
@@ -172,3 +174,21 @@ export function updateOrderSchema(dict: Dict) {
   });
 }
 export type UpdateOrderValues = z.infer<ReturnType<typeof updateOrderSchema>>;
+
+// ── Order counters (Super Admin only) ───────────────────────────────────────
+// The backend (increase_order_counter RPC + prevent-decrease trigger) enforces
+// the increase-only rule; the client schema only validates basic shape/shape.
+
+export function increaseOrderCounterSchema(dict: Dict) {
+  return z.object({
+    branch_id: uuid,
+    new_value: z
+      .number(numberAmount(dict))
+      .int()
+      .min(0, dict.counters.invalidValue)
+      .max(1_000_000_000, dict.branchDetail.amountMax),
+  });
+}
+export type IncreaseOrderCounterValues = z.infer<
+  ReturnType<typeof increaseOrderCounterSchema>
+>;

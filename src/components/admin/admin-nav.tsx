@@ -1,6 +1,6 @@
 "use client";
 
-import { Building2, LayoutDashboard } from "lucide-react";
+import { Building2, LayoutDashboard, ListOrdered } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
@@ -10,6 +10,7 @@ import type { Dict } from "@/lib/i18n/dictionaries";
 const NAV_LINKS = (dict: Dict) => [
   { href: "/admin", label: dict.common.navDashboard, icon: LayoutDashboard },
   { href: "/admin/branches", label: dict.common.navBranches, icon: Building2 },
+  { href: "/admin/counters", label: dict.common.navCounters, icon: ListOrdered },
 ];
 
 function isActive(pathname: string, href: string) {
@@ -58,7 +59,7 @@ export function AdminNav({ dict }: { dict: Dict }) {
         aria-label="admin"
         className="fixed inset-x-0 bottom-0 z-50 border-t bg-background/95 pb-[env(safe-area-inset-bottom)] backdrop-blur supports-[backdrop-filter]:bg-background/80 lg:hidden"
       >
-        <div className="mx-auto grid max-w-lg grid-cols-2 gap-1 p-2">
+        <div className="mx-auto grid max-w-lg grid-cols-3 gap-1 p-2">
           {links.map(({ href, label, icon: Icon }) => {
             const active = isActive(pathname, href);
             return (

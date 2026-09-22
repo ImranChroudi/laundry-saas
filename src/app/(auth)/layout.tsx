@@ -29,15 +29,15 @@ export default async function AuthLayout({ children }: { children: React.ReactNo
           <div className="animate-fade-in-up hidden flex-col justify-between rounded-3xl bg-gradient-to-br from-secondary via-primary to-sky-500 p-8 text-white shadow-lifted lg:flex">
             <div>
               <h2 className="font-heading text-2xl font-bold leading-snug">
-                {dict.authTagline}
+                {dict.authShell.tagline}
               </h2>
-              <p className="mt-2 text-sm text-white/80">{dict.authSubtagline}</p>
+              <p className="mt-2 text-sm text-white/80">{dict.authShell.subtagline}</p>
             </div>
             <div className="grid gap-3">
               {[
-                { icon: ShieldCheck, label: dict.authSecure },
-                { icon: Timer, label: dict.authFast },
-                { icon: Sparkles, label: dict.authSmart },
+                { icon: ShieldCheck, label: dict.authShell.secure },
+                { icon: Timer, label: dict.authShell.fast },
+                { icon: Sparkles, label: dict.authShell.smart },
               ].map(({ icon: Icon, label }) => (
                 <div
                   key={label}

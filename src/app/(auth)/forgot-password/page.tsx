@@ -14,12 +14,14 @@ export default async function ForgotPasswordPage() {
   const dict = await getDict();
 
   return (
-    <>
-      <h1 className="font-heading text-xl font-semibold">{dict.forgot.title}</h1>
-      <p className="mt-1 mb-6 text-muted-foreground text-sm">
-        {dict.forgot.description}
-      </p>
+    <div className="grid gap-6">
+      <div className="space-y-1.5">
+        <h1 className="font-heading text-2xl font-bold">{dict.forgot.title}</h1>
+        <p className="text-muted-foreground text-sm">
+          {dict.forgot.description}
+        </p>
+      </div>
       <ForgotPasswordForm dict={dict} />
-    </>
+    </div>
   );
 }

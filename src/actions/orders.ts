@@ -13,7 +13,7 @@ import {
 } from "@/lib/validators/branch-operations";
 
 export type OrderActionResult =
-  | { ok: true; orderId?: string; orderNumber?: number }
+  | { ok: true; orderId?: string; orderNumber?: number; changed?: boolean }
   | { ok: false; error: string };
 
 async function getBranchScope(): Promise<
@@ -37,16 +37,77 @@ async function getBranchScope(): Promise<
   return { ok: true, branchId: session.branch.id, employeeId: employee?.id || null };
 }
 
-function generateOrderNumber(): number {
-  return Date.now() % 1_000_000_000;
-}
-
 function calculateSubtotal(items: OrderValues["items"]): number {
   return items.reduce((sum, item) => sum + item.unit_price * item.quantity, 0);
 }
 
 function calculateTotal(subtotal: number, deliveryPrice: number): number {
   return subtotal + deliveryPrice;
+}
+
+/**
+ * Resolve the customer for an order.
+ * - If a customer_id is provided, it is used as-is.
+ * - Otherwise match by name + phone within the branch. When no match exists,
+ *   a new customer row is created (auto-register walk-in customers).
+ */
+async function resolveCustomerId(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  branchId: string,
+  input: {
+    customer_id?: string | null;
+    customer_name?: string | null;
+    customer_phone?: string | null;
+  }
+): Promise<{ ok: true; customerId: string | null } | { ok: false; error: string }> {
+  const dict = await getDict();
+
+  if (input.customer_id) {
+    return { ok: true, customerId: input.customer_id };
+  }
+
+  const name = input.customer_name?.trim();
+  const phone = input.customer_phone?.trim() ?? null;
+  if (!name) {
+    return { ok: true, customerId: null };
+  }
+
+  // Look for an existing (non-deleted) customer with the same name + phone.
+  if (phone) {
+    const { data: match } = await supabase
+      .from("customers")
+      .select("id")
+      .eq("branch_id", branchId)
+      .eq("is_deleted", false)
+      .eq("name", name)
+      .eq("phone", phone)
+      .maybeSingle();
+    if (match) return { ok: true, customerId: match.id };
+  } else {
+    const { data: match } = await supabase
+      .from("customers")
+      .select("id")
+      .eq("branch_id", branchId)
+      .eq("is_deleted", false)
+      .eq("name", name)
+      .is("phone", null)
+      .maybeSingle();
+    if (match) return { ok: true, customerId: match.id };
+  }
+
+  // No match → create the customer.
+  const { data: created, error } = await supabase
+    .from("customers")
+    .insert({ branch_id: branchId, name, phone })
+    .select("id")
+    .single();
+
+  if (error || !created) {
+    console.error("Customer auto-create error:", error);
+    return { ok: false, error: dict.orders.genericError };
+  }
+
+  return { ok: true, customerId: created.id };
 }
 
 async function occupyBaskets(
@@ -99,6 +160,10 @@ export async function createOrderAction(
   const scope = await getBranchScope();
   if (!scope.ok) return scope;
 
+  if (!scope.employeeId) {
+    return { ok: false, error: dict.orders.noEmployeeRegistered };
+  }
+
   const parsed = orderSchema(dict).safeParse(input);
   if (!parsed.success) {
     return { ok: false, error: parsed.error.issues[0].message };
@@ -106,7 +171,23 @@ export async function createOrderAction(
 
   const supabase = await createClient();
 
-  const orderNumber = generateOrderNumber();
+  const customer = await resolveCustomerId(supabase, scope.branchId, parsed.data);
+  if (!customer.ok) return customer;
+
+  // Atomically claim the next order number for this branch. The RPC upserts a
+  // per-branch counter (row-lock + increment) so concurrent requests from the
+  // same branch can never receive the same number. The orders
+  // (branch_id, order_number) unique constraint is a final backstop.
+  const { data: orderNumber, error: numberError } = await supabase.rpc(
+    "next_branch_order_number",
+    { p_branch_id: scope.branchId }
+  );
+
+  if (numberError || !orderNumber) {
+    console.error("Order number RPC error:", numberError);
+    return { ok: false, error: dict.orders.genericError };
+  }
+
   const subtotal = calculateSubtotal(parsed.data.items);
   const totalPrice = calculateTotal(subtotal, parsed.data.delivery_price);
 
@@ -115,7 +196,7 @@ export async function createOrderAction(
     .insert({
       branch_id: scope.branchId,
       order_number: orderNumber,
-      customer_id: parsed.data.customer_id,
+      customer_id: customer.customerId,
       employee_id: scope.employeeId,
       status: parsed.data.status,
       paid: parsed.data.paid,
@@ -179,6 +260,10 @@ export async function updateOrderAction(
   const scope = await getBranchScope();
   if (!scope.ok) return scope;
 
+  if (!scope.employeeId) {
+    return { ok: false, error: dict.orders.noEmployeeRegistered };
+  }
+
   const parsed = updateOrderSchema(dict).safeParse(input);
   if (!parsed.success) {
     return { ok: false, error: parsed.error.issues[0].message };
@@ -201,10 +286,13 @@ export async function updateOrderAction(
   const subtotal = calculateSubtotal(parsed.data.items);
   const totalPrice = calculateTotal(subtotal, parsed.data.delivery_price);
 
+  const customer = await resolveCustomerId(supabase, scope.branchId, parsed.data);
+  if (!customer.ok) return customer;
+
   const { error: orderError } = await supabase
     .from("orders")
     .update({
-      customer_id: parsed.data.customer_id,
+      customer_id: customer.customerId,
       employee_id: scope.employeeId,
       status: parsed.data.status,
       paid: parsed.data.paid,
@@ -356,6 +444,142 @@ export async function deleteOrderAction(
   const { error } = await supabase.from("orders").delete().eq("id", parsed.data.id);
   if (error) {
     return { ok: false, error: dict.orders.genericError };
+  }
+
+  revalidatePath("/branch/orders");
+  return { ok: true };
+}
+
+// ── Mark Order Finished ───────────────────────────────────────────────────────
+
+export async function markOrderFinishedAction(
+  input: unknown
+): Promise<OrderActionResult> {
+  const dict = await getDict();
+  const scope = await getBranchScope();
+  if (!scope.ok) return scope;
+
+  const parsed = orderIdSchema().safeParse(input);
+  if (!parsed.success) {
+    return { ok: false, error: dict.orders.genericError };
+  }
+
+  const supabase = await createClient();
+
+  const { data: order, error: fetchError } = await supabase
+    .from("orders")
+    .select("id")
+    .eq("id", parsed.data.id)
+    .eq("branch_id", scope.branchId)
+    .single();
+
+  if (fetchError || !order) {
+    return { ok: false, error: dict.orders.notFound };
+  }
+
+  const { error } = await supabase
+    .from("orders")
+    .update({
+      status: "completed",
+      completed_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", parsed.data.id);
+
+  if (error) {
+    return { ok: false, error: dict.orders.genericError };
+  }
+
+  revalidatePath("/branch/orders");
+  return { ok: true };
+}
+
+// ── Mark Order Paid (quick payment action from the orders list) ──────────────
+
+export async function markOrderPaidAction(
+  input: unknown
+): Promise<OrderActionResult> {
+  const dict = await getDict();
+  const scope = await getBranchScope();
+  if (!scope.ok) return scope;
+
+  const parsed = orderIdSchema().safeParse(input);
+  if (!parsed.success) {
+    return { ok: false, error: dict.orders.genericError };
+  }
+
+  const supabase = await createClient();
+
+  const { data: order, error: fetchError } = await supabase
+    .from("orders")
+    .select("id, paid")
+    .eq("id", parsed.data.id)
+    .eq("branch_id", scope.branchId)
+    .single();
+
+  if (fetchError || !order) {
+    return { ok: false, error: dict.orders.notFound };
+  }
+
+  if (order.paid) {
+    return { ok: true, changed: false };
+  }
+
+  const { error } = await supabase
+    .from("orders")
+    .update({
+      paid: true,
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", parsed.data.id);
+
+  if (error) {
+    return { ok: false, error: dict.orders.genericError };
+  }
+
+  revalidatePath("/branch/orders");
+  return { ok: true, changed: true };
+}
+
+// ── Warn Customer (storage fee warning, INFORMATIONAL only) ──────────────────
+// Records that the customer was warned about the order being old.
+// This does NOT change prices, totals, payment info or branch cash.
+
+export async function warnCustomerAction(
+  input: unknown
+): Promise<OrderActionResult> {
+  const dict = await getDict();
+  const scope = await getBranchScope();
+  if (!scope.ok) return scope;
+
+  const parsed = orderIdSchema().safeParse(input);
+  if (!parsed.success) {
+    return { ok: false, error: dict.orders.genericError };
+  }
+
+  const supabase = await createClient();
+
+  const { data: order, error: fetchError } = await supabase
+    .from("orders")
+    .select("id, created_at, customer_warned_at")
+    .eq("id", parsed.data.id)
+    .eq("branch_id", scope.branchId)
+    .single();
+
+  if (fetchError || !order) {
+    return { ok: false, error: dict.orders.notFound };
+  }
+
+  const { error } = await supabase
+    .from("orders")
+    .update({
+      customer_warned_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", parsed.data.id);
+
+  if (error) {
+    return { ok: false, error: dict.orders.warnRecordFailed };
   }
 
   revalidatePath("/branch/orders");

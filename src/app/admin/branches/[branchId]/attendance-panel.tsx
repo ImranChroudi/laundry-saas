@@ -24,11 +24,13 @@ export function AttendancePanel({
   today,
   yesterday,
   punches,
+  punchesError,
 }: {
   dict: Dict;
   today: AttendanceRow[];
   yesterday: AttendanceRow[];
   punches: AttendancePunchRow[];
+  punchesError: boolean;
 }) {
   const presentNow = today.filter((row) => !row.last_logout).length;
   const d = dict.branchDetail;
@@ -73,13 +75,35 @@ export function AttendancePanel({
       />
       <AttendanceDaySection
         dict={dict}
-        title={d.attendanceYesterdayTitle}
+        title={dict.branchDetail.attendanceYesterdayTitle}
         rows={yesterday}
         showStatus={false}
       />
 
-      <PunchLogCard dict={dict} punches={punches} />
+      {punchesError ? (
+        <Card>
+          <CardHeader className="pb-2">
+            <CardTitle className="text-base">{d.attendancePunchLog}</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <SectionMessage message={d.attendancePunchLogError} />
+          </CardContent>
+        </Card>
+      ) : (
+        <PunchLogCard dict={dict} punches={punches} />
+      )}
     </div>
+  );
+}
+
+function SectionMessage({ message }: { message: string }) {
+  return (
+    <p
+      role="alert"
+      className="text-destructive grid min-h-24 place-items-center text-center text-sm"
+    >
+      {message}
+    </p>
   );
 }
 
