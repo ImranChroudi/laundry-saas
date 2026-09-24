@@ -116,7 +116,10 @@ export function AdminFormDialog({
             id: admin.id,
             full_name: admin.full_name,
             phone: admin.phone ?? "",
-            role: admin.role === ROLE.SUPER_ADMIN ? ROLE.SUPER_ADMIN : ROLE.ADMIN,
+            role:
+              admin.role === ROLE.SUPER_ADMIN
+                ? ROLE.SUPER_ADMIN
+                : ROLE.ADMIN,
             is_active: admin.is_active,
             permissions: admin.permissions.filter(isPermissionKey),
             branch_ids: admin.branch_ids,
