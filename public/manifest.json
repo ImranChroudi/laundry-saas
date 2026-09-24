@@ -1,0 +1,27 @@
+{
+  "name": "مصبة - نظام إدارة المغاسل",
+  "short_name": "مصبة",
+  "description": "نظام إدارة المغاسل - طلبات، حضور، إحصائيات",
+  "start_url": "/branch",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#2563eb",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "/logo.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/logo.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ],
+  "categories": ["business", "productivity"],
+  "lang": "ar",
+  "dir": "rtl"
+}

@@ -60,6 +60,9 @@ export async function checkInAction(
 
   const result = data as unknown as AttendanceCallbacks;
   if (!result.ok) {
+    if (result.code === "EMPLOYEE_NOT_FOUND") {
+      return { ok: false, error: dict.branchHome.matriculeNotFound };
+    }
     return { ok: false, error: dict.branchDetail.genericError };
   }
 

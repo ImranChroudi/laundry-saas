@@ -1,5 +1,5 @@
 import { requireBranch } from "@/lib/auth/guard";
-import { utcToday } from "@/lib/dates";
+import { branchLocalDate } from "@/lib/dates";
 import { getDict } from "@/lib/i18n/get-dictionary";
 import { createClient } from "@/lib/supabase/server";
 
@@ -23,7 +23,7 @@ export default async function BranchHomePage() {
       .from("attendance")
       .select("id, employee_id, first_login, last_logout")
       .eq("branch_id", session.branch.id)
-      .eq("date", utcToday());
+      .eq("date", branchLocalDate(session.branch.timezone ?? "UTC"));
     todayAttendance = data ?? [];
   }
 

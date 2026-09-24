@@ -13,6 +13,7 @@ import {
   Wallet,
   LogIn,
   LogOut,
+  TrendingUp,
 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
@@ -113,6 +114,27 @@ export function DashboardBoard({
       render: (r) => formatMoney(dict, r.todayIncom ?? 0),
     },
     {
+      key: "todayRevenue",
+      label: d.todayRevenue,
+      icon: <TrendingUp className="size-5" />,
+      accent: "bg-emerald/10 text-emerald",
+      render: (r) => formatMoney(dict, r.todayRevenue ?? 0),
+    },
+    {
+      key: "todayExpenses",
+      label: d.todayExpenses,
+      icon: <ReceiptText className="size-5" />,
+      accent: "bg-destructive/10 text-destructive",
+      render: (r) => formatMoney(dict, r.todayExpenses ?? 0),
+    },
+    {
+      key: "todayProfile",
+      label: d.todayProfile,
+      icon: <Wallet className="size-5" />,
+      accent: "bg-info/10 text-info",
+      render: (r) => formatMoney(dict, r.todayProfile ?? 0),
+    },
+    {
       key: "completedOrders",
       label: d.completedToday,
       icon: <CheckCircle2 className="size-5" />,
@@ -150,7 +172,9 @@ export function DashboardBoard({
     },
   ];
 
-  const visibleStats = stats.filter((s) => !s.showWhen || s.showWhen(report!));
+  const visibleStats = report
+    ? stats.filter((s) => !s.showWhen || s.showWhen(report))
+    : [];
 
   return (
     <div className="grid gap-6">
@@ -222,7 +246,7 @@ export function DashboardBoard({
       {!loading && report ? (
         <section className="grid gap-4">
           <h2 className="font-heading text-lg font-semibold">{d.overviewTitle}</h2>
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid gap-4 grid-cols-2">
             <Card className="animate-fade-in-up bg-gradient-to-br from-primary/8 to-transparent">
               <CardHeader className="flex flex-row items-center gap-3 space-y-0 pb-3">
                 <span className="grid size-10 place-items-center rounded-xl bg-primary/10 text-primary">

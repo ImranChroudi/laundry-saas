@@ -3,16 +3,32 @@ import { redirect } from "next/navigation";
 import {
   canAccessDashboard,
   canLogin,
+  hasPermission,
   isBranchEmployee,
+  toBranchScope,
+  type AdminPermissionKey,
+  type BranchScope,
   type Role,
 } from "@/lib/auth/roles";
 import { createClient } from "@/lib/supabase/server";
 
 export type PendingLoginState = "pending" | "expired" | "none";
 
+export type AdminAccess = {
+  permissions: readonly string[];
+  branchScope: BranchScope;
+};
+
 export type AdminUser = {
   user: { id: string; email?: string | null };
-  profile: { id: string; role: Role; full_name: string };
+  profile: {
+    id: string;
+    role: Role;
+    full_name: string;
+    is_active: boolean;
+  };
+  /** Permission keys + branch scope this admin may operate with. */
+  access: AdminAccess;
 };
 
 export async function getCurrentUser() {
@@ -27,7 +43,7 @@ export async function getProfileByUserId(userId: string) {
   const supabase = await createClient();
   const { data: profile } = await supabase
     .from("profiles")
-    .select("id, role, full_name")
+    .select("id, role, full_name, is_active")
     .eq("id", userId)
     .maybeSingle();
   return profile;
@@ -74,13 +90,66 @@ export async function requireAdmin(): Promise<AdminUser> {
     redirect("/login");
   }
 
+  const adminAccess = await buildAdminAccess(profile);
+
   return {
     user: { id: user.id, email: user.email },
     profile,
+    access: adminAccess,
   };
 }
 
-/** Redirect already-authenticated guests (login / forgot pages). */
+/** Fetch the admin's granted permission set + branch scope for action guards. */
+async function buildAdminAccess(profile: {
+  id: string;
+  role: Role;
+}): Promise<AdminAccess> {
+  const supabase = await createClient();
+
+  const [permissionsRow, accessRows] = await Promise.all([
+    supabase
+      .from("admin_permissions")
+      .select("permissions")
+      .eq("user_id", profile.id)
+      .maybeSingle(),
+    supabase
+      .from("branch_user_access")
+      .select("branch_id")
+      .eq("user_id", profile.id),
+  ]);
+
+  return {
+    permissions:
+      (permissionsRow.data?.permissions as string[] | undefined) ?? [],
+    branchScope: toBranchScope(
+      profile.role,
+      (accessRows.data ?? []).map((row) => row.branch_id)
+    ),
+  };
+}
+
+/**
+ * Gate for /admin/**: same as requireAdmin but the returned `access` is
+ * additionally filtered: an `admin` must hold EVERY listed permission key
+ * (super_admin passes regardless of keys). Use inside admin sub-actions.
+ */
+export async function requireAdminPermissions(
+  required: readonly AdminPermissionKey[]
+): Promise<AdminUser> {
+  const supabase = await createClient();
+  const session = await requireAdmin();
+
+  for (const key of required) {
+    if (
+      !canAccessDashboard(session.profile.role) ||
+      !hasPermission(session.profile, session.access.permissions, key)
+    ) {
+      await supabase.auth.signOut();
+      redirect("/login");
+    }
+  }
+  return session;
+}
 export async function redirectIfAuthenticated(): Promise<void> {
   const supabase = await createClient();
 
@@ -139,6 +208,7 @@ export type BranchUserSession = {
     phone: string | null;
     cash_balance: number;
     is_active: boolean;
+    timezone: string | null;
   } | null;
   employees: BranchEmployeeRow[];
 };
@@ -187,13 +257,14 @@ export async function requireBranch(): Promise<BranchUserSession> {
     phone: string | null;
     cash_balance: number;
     is_active: boolean;
+    timezone: string | null;
   } | null = null;
   let employees: BranchEmployeeRow[] = [];
 
   if (access) {
     const { data: branchRow } = await supabase
       .from("branches")
-      .select("id, name, email, phone, cash_balance, is_active")
+      .select("id, name, email, phone, cash_balance, is_active, timezone")
       .eq("id", access.branch_id)
       .is("deleted_at", null)
       .maybeSingle();

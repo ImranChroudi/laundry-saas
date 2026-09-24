@@ -4,13 +4,11 @@ import {
   Banknote,
   ChevronRight,
   ClipboardList,
-  Mail,
-  Phone,
   Receipt,
   Users,
 } from "lucide-react";
 import Link from "next/link";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
@@ -25,6 +23,7 @@ import { formatMoney } from "@/lib/format";
 import type { Dict } from "@/lib/i18n/dictionaries";
 
 import { CashPanel } from "./cash-panel";
+import { CounterPanel } from "./counter-panel";
 import { EmployeesPanel } from "./employees-panel";
 import { ExpensesPanel } from "./expenses-panel";
 import { AccountPanel } from "./account-panel";
@@ -32,10 +31,12 @@ import { AttendancePanel } from "./attendance-panel";
 import { OrdersPanel } from "./orders-panel";
 import { SectionError } from "./section-error";
 import { ServicesPanel } from "./services-panel";
+import { TabSelect } from "@/components/ui/tab-select";
 import type {
   AttendancePunchRow,
   AttendanceRow,
   CashLogRow,
+  CounterRow,
   DetailBranch,
   EmployeeRow,
   ExpenseRow,
@@ -52,6 +53,7 @@ export type BranchSectionErrors = {
   attendance: boolean;
   punches: boolean;
   orders: boolean;
+  counter: boolean;
   permissions: boolean;
 };
 
@@ -66,6 +68,7 @@ export function BranchDetailBoard({
   todayAttendance,
   yesterdayAttendance,
   punches,
+  counter,
   canAdjustCash,
   accountHasUser,
   errors,
@@ -80,11 +83,25 @@ export function BranchDetailBoard({
   todayAttendance: AttendanceRow[];
   yesterdayAttendance: AttendanceRow[];
   punches: AttendancePunchRow[];
+  counter: CounterRow | null;
   canAdjustCash: boolean;
   accountHasUser: boolean;
   errors: BranchSectionErrors;
 }) {
   const d = dict.branchDetail;
+
+  const [activeTab, setActiveTab] = useState("cash");
+
+  const tabOptions = [
+    { value: "cash", label: d.tabCash },
+    { value: "expenses", label: d.tabExpenses },
+    { value: "employees", label: d.tabEmployees },
+    { value: "services", label: d.tabServices },
+    { value: "orders", label: d.tabOrders },
+    { value: "counter", label: d.tabCounters },
+    { value: "account", label: d.tabAccount },
+    { value: "attendance", label: d.tabAttendance },
+  ];
 
   const monthPrefix = useMemo(() => new Date().toISOString().slice(0, 7), []);
   const monthExpenses = expenses.filter((e) =>
@@ -110,10 +127,86 @@ export function BranchDetailBoard({
 
   const retryLabel = d.retry;
 
+  // Render content based on active tab
+  const renderTabContent = () => {
+    switch (activeTab) {
+      case "cash":
+        return errors.cashLog ? (
+          <SectionError message={d.cashLogError} retryLabel={retryLabel} />
+        ) : (
+          <CashPanel
+            dict={dict}
+            branch={branch}
+            logs={logs}
+            canAdjustCash={canAdjustCash}
+          />
+        );
+      case "expenses":
+        return errors.expenses ? (
+          <SectionError message={d.expensesError} retryLabel={retryLabel} />
+        ) : (
+          <ExpensesPanel dict={dict} branchId={branch.id} expenses={expenses} />
+        );
+      case "employees":
+        return errors.employees ? (
+          <SectionError message={d.employeesError} retryLabel={retryLabel} />
+        ) : (
+          <EmployeesPanel
+            dict={dict}
+            branchId={branch.id}
+            employees={employees}
+          />
+        );
+      case "services":
+        return errors.services ? (
+          <SectionError message={d.servicesError} retryLabel={retryLabel} />
+        ) : (
+          <ServicesPanel dict={dict} branchId={branch.id} services={services} />
+        );
+      case "orders":
+        return errors.orders ? (
+          <SectionError message={d.ordersError} retryLabel={retryLabel} />
+        ) : (
+          <OrdersPanel dict={dict} orders={orders} />
+        );
+      case "account":
+        return errors.access ? (
+          <SectionError message={d.accessError} retryLabel={retryLabel} />
+        ) : (
+          <AccountPanel
+            dict={dict}
+            branch={branch}
+            hasAccount={accountHasUser}
+            canManageAccount={canAdjustCash}
+          />
+        );
+      case "attendance":
+        return errors.attendance ? (
+          <SectionError message={d.attendanceError} retryLabel={retryLabel} />
+        ) : (
+          <AttendancePanel
+            dict={dict}
+            today={todayAttendance}
+            yesterday={yesterdayAttendance}
+            punches={punches}
+            punchesError={errors.punches}
+          />
+        );
+      case "counter":
+        return errors.counter ? (
+          <SectionError message={d.servicesError} retryLabel={retryLabel} />
+        ) : (
+          <CounterPanel dict={dict} counter={counter} canManage={canAdjustCash} />
+        );
+      default:
+        return null;
+    }
+  };
+
   return (
     <div className="grid gap-6">
       {/* Header */}
-      <div>
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <Link
           href="/admin/branches"
           className="text-muted-foreground hover:text-foreground inline-flex items-center gap-1 text-sm"
@@ -121,8 +214,8 @@ export function BranchDetailBoard({
           <ChevronRight className="size-4 rtl:rotate-180" />
           {d.back}
         </Link>
-        <div className="mt-2 flex flex-wrap items-center gap-2">
-          <h1 className="font-heading text-2xl font-bold">{branch.name}</h1>
+        <div className="flex flex-wrap items-center gap-2">
+          <h1 className="font-heading text-xl sm:text-2xl font-bold">{branch.name}</h1>
           {branch.is_deleted ? (
             <Badge variant="destructive">{dict.branches.deleted}</Badge>
           ) : branch.is_active ? (
@@ -131,58 +224,10 @@ export function BranchDetailBoard({
             <Badge variant="warning">{dict.branches.inactive}</Badge>
           )}
         </div>
-        <div className="text-muted-foreground mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
-          {branch.email ? (
-            <span className="flex min-w-0 items-center gap-1.5">
-              <Mail className="size-3.5 shrink-0" />
-              <span className="min-w-0 truncate" dir="ltr">
-                {branch.email}
-              </span>
-            </span>
-          ) : null}
-          {branch.phone ? (
-            <span className="flex items-center gap-1.5">
-              <Phone className="size-3.5 shrink-0" />
-              <span dir="ltr">{branch.phone}</span>
-            </span>
-          ) : null}
-        </div>
-        <dl className="text-muted-foreground mt-2 grid grid-cols-1 gap-x-6 gap-y-1 text-xs sm:grid-cols-2 lg:grid-cols-4">
-          <div className="flex items-center justify-between gap-2 sm:justify-start">
-            <dt>{dict.branches.created}:</dt>
-            <dd className="tabular-nums" dir="ltr">
-              {dateFmt.format(new Date(branch.created_at))}
-            </dd>
-          </div>
-          <div className="flex items-center justify-between gap-2 sm:justify-start">
-            <dt>{d.lastLogin}:</dt>
-            <dd className="tabular-nums" dir="ltr">
-              {branch.last_login ? dateFmt.format(new Date(branch.last_login)) : "—"}
-            </dd>
-          </div>
-          <div className="flex items-center justify-between gap-2 sm:justify-start">
-            <dt>{d.lastLogout}:</dt>
-            <dd className="tabular-nums" dir="ltr">
-              {branch.last_logout
-                ? dateFmt.format(new Date(branch.last_logout))
-                : "—"}
-            </dd>
-          </div>
-          <div className="flex items-center justify-between gap-2 sm:justify-start">
-            <dt>{d.tabOrders}:</dt>
-            <dd className="tabular-nums">{orders.length}</dd>
-          </div>
-        </dl>
       </div>
 
-      {/* Quick stats */}
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <StatCard
-          icon={<Banknote className="size-4" />}
-          label={d.cashBalance}
-          value={formatMoney(dict, Number(branch.cash_balance))}
-          tone="primary"
-        />
+      {/* Quick stats - only employees and services */}
+      <div className="grid grid-cols-2 gap-3">
         <StatCard
           icon={<Users className="size-4" />}
           label={d.tabEmployees}
@@ -201,112 +246,51 @@ export function BranchDetailBoard({
           tone="success"
           error={errors.services}
         />
-        <StatCard
-          icon={<Receipt className="size-4" />}
-          label={d.amountsSum}
-          value={
-            errors.expenses ? "—" : formatMoney(dict, monthTotal)
-          }
-          tone="warning"
-          error={errors.expenses}
+      </div>
+
+      {/* Tabs as Select Dropdown for Mobile */}
+      <div className="w-full sm:hidden mb-4">
+        <TabSelect
+          value={activeTab}
+          onValueChange={setActiveTab}
+          tabs={tabOptions}
         />
       </div>
 
-      <Tabs defaultValue="cash">
-        <TabsList className="w-full overflow-x-auto sm:w-auto">
-          <TabsTrigger value="cash" className="shrink-0">
-            {d.tabCash}
-          </TabsTrigger>
-          <TabsTrigger value="expenses" className="shrink-0">
-            {d.tabExpenses}
-          </TabsTrigger>
-          <TabsTrigger value="employees" className="shrink-0">
-            {d.tabEmployees}
-          </TabsTrigger>
-          <TabsTrigger value="services" className="shrink-0">
-            {d.tabServices}
-          </TabsTrigger>
-          <TabsTrigger value="orders" className="shrink-0">
-            {d.tabOrders}
-          </TabsTrigger>
-          <TabsTrigger value="account" className="shrink-0">
-            {d.tabAccount}
-          </TabsTrigger>
-          <TabsTrigger value="attendance" className="shrink-0">
-            {d.tabAttendance}
-          </TabsTrigger>
-        </TabsList>
+      {/* Desktop Tabs */}
+      <div className="hidden sm:block">
+        <Tabs defaultValue={activeTab} onValueChange={setActiveTab}>
+          <TabsList className="w-full overflow-x-auto sm:w-auto">
+            <TabsTrigger value="cash" className="shrink-0">
+              {d.tabCash}
+            </TabsTrigger>
+            <TabsTrigger value="expenses" className="shrink-0">
+              {d.tabExpenses}
+            </TabsTrigger>
+            <TabsTrigger value="employees" className="shrink-0">
+              {d.tabEmployees}
+            </TabsTrigger>
+            <TabsTrigger value="services" className="shrink-0">
+              {d.tabServices}
+            </TabsTrigger>
+            <TabsTrigger value="orders" className="shrink-0">
+              {d.tabOrders}
+            </TabsTrigger>
+            <TabsTrigger value="counter" className="shrink-0">
+              {d.tabCounters}
+            </TabsTrigger>
+            <TabsTrigger value="account" className="shrink-0">
+              {d.tabAccount}
+            </TabsTrigger>
+            <TabsTrigger value="attendance" className="shrink-0">
+              {d.tabAttendance}
+            </TabsTrigger>
+          </TabsList>
+        </Tabs>
+      </div>
 
-        <TabsContent value="cash">
-          {errors.cashLog ? (
-            <SectionError message={d.cashLogError} retryLabel={retryLabel} />
-          ) : (
-            <CashPanel
-              dict={dict}
-              branch={branch}
-              logs={logs}
-              canAdjustCash={canAdjustCash}
-            />
-          )}
-        </TabsContent>
-        <TabsContent value="expenses">
-          {errors.expenses ? (
-            <SectionError message={d.expensesError} retryLabel={retryLabel} />
-          ) : (
-            <ExpensesPanel dict={dict} branchId={branch.id} expenses={expenses} />
-          )}
-        </TabsContent>
-        <TabsContent value="employees">
-          {errors.employees ? (
-            <SectionError message={d.employeesError} retryLabel={retryLabel} />
-          ) : (
-            <EmployeesPanel
-              dict={dict}
-              branchId={branch.id}
-              employees={employees}
-            />
-          )}
-        </TabsContent>
-        <TabsContent value="services">
-          {errors.services ? (
-            <SectionError message={d.servicesError} retryLabel={retryLabel} />
-          ) : (
-            <ServicesPanel dict={dict} branchId={branch.id} services={services} />
-          )}
-        </TabsContent>
-        <TabsContent value="orders">
-          {errors.orders ? (
-            <SectionError message={d.ordersError} retryLabel={retryLabel} />
-          ) : (
-            <OrdersPanel dict={dict} orders={orders} />
-          )}
-        </TabsContent>
-        <TabsContent value="account">
-          {errors.access ? (
-            <SectionError message={d.accessError} retryLabel={retryLabel} />
-          ) : (
-            <AccountPanel
-              dict={dict}
-              branch={branch}
-              hasAccount={accountHasUser}
-              canManageAccount={canAdjustCash}
-            />
-          )}
-        </TabsContent>
-        <TabsContent value="attendance">
-          {errors.attendance ? (
-            <SectionError message={d.attendanceError} retryLabel={retryLabel} />
-          ) : (
-            <AttendancePanel
-              dict={dict}
-              today={todayAttendance}
-              yesterday={yesterdayAttendance}
-              punches={punches}
-              punchesError={errors.punches}
-            />
-          )}
-        </TabsContent>
-      </Tabs>
+      {/* Tab Content */}
+      {renderTabContent()}
     </div>
   );
 }

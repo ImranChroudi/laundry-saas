@@ -2,6 +2,7 @@
 
 import {
   ArrowUpLeft,
+  ChevronLeft,
   LogOut,
   Mail,
   PlusCircle,
@@ -195,7 +196,7 @@ export function BranchHome({
 
   return (
     <div className="grid gap-5">
-      <header className="animate-fade-in-up relative overflow-hidden rounded-3xl bg-gradient-to-br from-secondary via-primary to-sky-500 p-6 text-white shadow-lifted sm:p-8">
+      <header className="animate-fade-in-up relative overflow-hidden rounded-3xl bg-[url('/background.png')] bg-cover bg-center p-6 text-white shadow-lifted sm:p-8 before:absolute before:inset-0 before:bg-gradient-to-l before:from-primary/90 before:via-primary/60 before:to-transparent before:rounded-3xl">
         <div className="pointer-events-none absolute -top-16 -end-16 size-52 rounded-full bg-white/10" />
         <div className="pointer-events-none absolute -bottom-24 -start-12 size-64 rounded-full bg-white/10" />
         <div className="pointer-events-none absolute top-1/3 start-1/3 size-2 rounded-full bg-white/40" />
@@ -211,23 +212,12 @@ export function BranchHome({
             </p>
           </div>
 
-          <div className="grid shrink-0 gap-1.5">
-            {branch ? (
-              <Badge className="bg-white/15 text-white hover:bg-white/20">
-                {branch.name}
-              </Badge>
-            ) : (
-              <Badge variant="warning">{d.noBranchAssigned}</Badge>
-            )}
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setLogoutOpen(true)}
-              className="bg-transparent text-white hover:bg-white/15 hover:text-white"
-            >
-              <LogOut className="size-4" />
-              {d.logout}
-            </Button>
+          <div className="flex items-center justify-center">
+            <img 
+              src="/logo.png" 
+              alt="Logo" 
+              className="h-16 w-auto rounded-full"
+            />
           </div>
         </div>
 
@@ -322,7 +312,7 @@ export function BranchHome({
                 </CardHeader>
                 <CardContent className="flex items-center justify-between gap-2">
                   <p className="text-muted-foreground text-sm">{d.navOrdersDesc}</p>
-                  <ArrowUpLeft className="text-muted-foreground size-4 rotate-45 transition-transform group-hover:-translate-x-0.5" />
+                  <ChevronLeft className="text-muted-foreground size-4 transition-transform group-hover:-translate-x-0.5" />
                 </CardContent>
               </Card>
             </Link>
@@ -339,7 +329,7 @@ export function BranchHome({
                   <p className="text-muted-foreground text-sm">
                     {d.navCustomersDesc}
                   </p>
-                  <ArrowUpLeft className="text-muted-foreground size-4 rotate-45 transition-transform group-hover:-translate-x-0.5" />
+                  <ChevronLeft className="text-muted-foreground size-4 transition-transform group-hover:-translate-x-0.5" />
                 </CardContent>
               </Card>
             </Link>
@@ -354,7 +344,7 @@ export function BranchHome({
                 </CardHeader>
                 <CardContent className="flex items-center justify-between gap-2">
                   <p className="text-muted-foreground text-sm">{d.newOrderDesc}</p>
-                  <ArrowUpLeft className="text-muted-foreground size-4 rotate-45 transition-transform group-hover:-translate-x-0.5" />
+                  <ChevronLeft className="text-muted-foreground size-4 transition-transform group-hover:-translate-x-0.5" />
                 </CardContent>
               </Card>
             </Link>

@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 
 import { BranchDetailBoard } from "./branch-detail-board";
-import type { AttendanceRow, RecentOrderRow } from "./types";
+import type { AttendanceRow, RecentOrderRow, CounterRow } from "./types";
 
 import { requireAdmin } from "@/lib/auth/guard";
 import { utcToday, utcYesterday } from "@/lib/dates";
@@ -38,6 +38,7 @@ export default async function BranchDetailPage({
     punchesResult,
     isSuperResult,
     ordersResult,
+    counterResult,
   ] = await Promise.all([
     supabase
       .from("branches")
@@ -96,6 +97,11 @@ export default async function BranchDetailPage({
       .eq("branch_id", branchId)
       .order("created_at", { ascending: false })
       .limit(10),
+    supabase
+      .from("branch_order_counters")
+      .select("branch_id, branch:branches(name), is_active, current_order_number")
+      .eq("branch_id", branchId)
+      .maybeSingle(),
   ]);
 
   if (branchError || !branch) {
@@ -117,6 +123,7 @@ export default async function BranchDetailPage({
     attendance: !!attendanceResult.error,
     punches: !!punchesResult.error,
     orders: !!ordersResult.error,
+    counter: !!counterResult.error,
     permissions: !!isSuperResult.error,
   };
 
@@ -129,6 +136,7 @@ export default async function BranchDetailPage({
     attendance: attendanceResult,
     punches: punchesResult,
     orders: ordersResult,
+    counter: counterResult,
     permissions: isSuperResult,
   }) as [keyof typeof errors, { error: unknown }][]) {
     if (result.error) {
@@ -154,6 +162,7 @@ export default async function BranchDetailPage({
       todayAttendance={todayAttendance}
       yesterdayAttendance={yesterdayAttendance}
       punches={punchesResult.data ?? []}
+      counter={(counterResult.data ?? null) as CounterRow | null}
       canAdjustCash={isSuperResult.data === true}
       accountHasUser={(accessResult.data?.length ?? 0) > 0}
       errors={errors}

@@ -1,7 +1,7 @@
 "use client";
 
+import { History, Loader2, Pencil } from "lucide-react";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { BadgePercent, History, Loader2, Lock, Pencil } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useMemo, useState, useTransition } from "react";
 import { useForm } from "react-hook-form";
@@ -42,38 +42,16 @@ import {
   increaseOrderCounterSchema,
   type IncreaseOrderCounterValues,
 } from "@/lib/validators/branch-operations";
+import type { CounterRow } from "./types";
 
-export type CounterRow = {
-  branch_id: string;
-  branch_name: string;
-  is_active: boolean;
-  current_order_number: number;
-};
-
-export type CounterAuditRow = {
-  id: string;
-  branch_id: string;
-  branch_name: string;
-  previous_value: number;
-  new_value: number;
-  created_at: string;
-  changed_by_name: string | null;
-};
-
-export function CountersBoard({
-  dict,
-  rows,
-  auditRows,
-  canManage,
-  initialError,
-}: {
+interface CounterPanelProps {
   dict: Dict;
-  rows: CounterRow[];
-  auditRows: CounterAuditRow[];
+  counter: CounterRow | null;
   canManage: boolean;
-  initialError: string | null;
-}) {
-  const [editing, setEditing] = useState<CounterRow | null>(null);
+}
+
+export function CounterPanel({ dict, counter, canManage }: CounterPanelProps) {
+  const [editing, setEditing] = useState(false);
 
   const dateFmt = useMemo(
     () =>
@@ -87,89 +65,65 @@ export function CountersBoard({
     [dict.branches.dateLocale]
   );
 
+  if (!counter) {
+    return (
+      <Card>
+        <CardContent className="py-8">
+          <div className="text-muted-foreground grid place-items-center gap-2 text-center text-sm">
+            <History className="size-8" />
+            <p>{dict.counters.noCounters}</p>
+          </div>
+        </CardContent>
+      </Card>
+    );
+  }
+
   return (
     <div className="grid gap-6">
-      <div className="animate-fade-in-up flex flex-col gap-1">
-        <h1 className="font-heading text-2xl font-bold">{dict.counters.title}</h1>
-        <p className="text-muted-foreground text-sm">{dict.counters.description}</p>
-      </div>
-
+      {/* Current Counter Card */}
       <Card>
-        <CardContent>
-          {initialError ? (
-            <p role="alert" className="text-destructive py-8 text-center text-sm">
-              {dict.counters.genericError}
-            </p>
-          ) : rows.length === 0 ? (
-            <div className="text-muted-foreground grid place-items-center gap-2 py-12 text-center text-sm">
-              <BadgePercent className="size-8" />
-              <p>{dict.branches.noBranches}</p>
+        <CardHeader className="flex flex-row items-center gap-3 space-y-0 pb-3">
+          <span className="grid size-10 place-items-center rounded-xl bg-primary/10 text-primary">
+            <History className="size-5" />
+          </span>
+          <CardTitle className="text-base">{dict.counters.title}</CardTitle>
+        </CardHeader>
+        <CardContent className="grid gap-4">
+          <div className="grid grid-cols-2 gap-4">
+            <div className="rounded-xl border p-4">
+              <p className="text-muted-foreground text-sm">{dict.counters.currentCounter}</p>
+              <p className="mt-1 text-3xl font-bold tabular-nums" dir="ltr">
+                {counter.current_order_number}
+              </p>
+            </div>
+            <div className="rounded-xl border p-4">
+              <p className="text-muted-foreground text-sm">{dict.counters.nextOrder}</p>
+              <p className="mt-1 text-3xl font-bold tabular-nums text-primary" dir="ltr">
+                {counter.current_order_number + 1}
+              </p>
+            </div>
+          </div>
+
+          {canManage ? (
+            <div className="flex items-center gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setEditing(true)}
+                className="w-full sm:w-auto"
+              >
+                <Pencil />
+                {dict.counters.edit}
+              </Button>
             </div>
           ) : (
-            <div className="mt-4 overflow-x-auto">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>{dict.counters.branch}</TableHead>
-                    <TableHead className="text-end">{dict.counters.currentCounter}</TableHead>
-                    <TableHead className="text-end">{dict.counters.nextOrder}</TableHead>
-                    {canManage ? (
-                      <TableHead className="text-end">{dict.counters.action}</TableHead>
-                    ) : null}
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {rows.map((row) => (
-                    <TableRow key={row.branch_id}>
-                      <TableCell className="font-medium">
-                        <span className="flex items-center gap-2">
-                          {row.branch_name}
-                          {!row.is_active ? (
-                            <Badge variant="secondary">{dict.branches.inactive}</Badge>
-                          ) : null}
-                        </span>
-                      </TableCell>
-                      <TableCell className="text-end tabular-nums">
-                        {row.current_order_number}
-                      </TableCell>
-                      <TableCell className="text-end tabular-nums">
-                        {row.current_order_number + 1}
-                      </TableCell>
-                      {canManage ? (
-                        <TableCell className="text-end">
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={() => setEditing(row)}
-                          >
-                            <Pencil />
-                            {dict.counters.edit}
-                          </Button>
-                        </TableCell>
-                      ) : null}
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </div>
+            <p className="text-muted-foreground flex items-center gap-2 text-xs">
+              <History className="size-3.5" />
+              {dict.counters.superAdminOnly}
+            </p>
           )}
         </CardContent>
       </Card>
-
-      {!canManage ? (
-        <p className="text-muted-foreground flex items-center gap-2 text-xs">
-          <Lock className="size-3.5" />
-          {dict.counters.superAdminOnly}
-        </p>
-      ) : null}
-
-      {editing ? (
-        <EditCounterDialog
-          dict={dict}
-          row={editing}
-          onClose={() => setEditing(null)}
-        />
-      ) : null}
 
       {/* Audit / history */}
       <Card>
@@ -182,36 +136,19 @@ export function CountersBoard({
           </CardTitle>
         </CardHeader>
         <CardContent>
-          {auditRows.length === 0 ? (
-            <p className="text-muted-foreground py-6 text-center text-sm">
-              {dict.counters.historyEmpty}
-            </p>
-          ) : (
-            <div className="grid gap-2">
-              {auditRows.map((row) => (
-                <div
-                  key={row.id}
-                  className="flex flex-col gap-1 rounded-lg border px-4 py-3 sm:flex-row sm:items-center sm:justify-between"
-                >
-                  <div className="flex flex-wrap items-center gap-2 text-sm">
-                    <span className="font-medium">{row.branch_name}</span>
-                    <span className="text-muted-foreground tabular-nums" dir="ltr">
-                      {row.previous_value} → {row.new_value}
-                    </span>
-                  </div>
-                  <div className="text-muted-foreground text-xs">
-                    <span>
-                      {row.changed_by_name ?? dict.branches.dash}
-                    </span>
-                    <span className="mx-2">·</span>
-                    <span>{dateFmt.format(new Date(row.created_at))}</span>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
+          <p className="text-muted-foreground text-sm text-center py-4">
+            {dict.counters.historyEmpty}
+          </p>
         </CardContent>
       </Card>
+
+      {editing && (
+        <EditCounterDialog
+          dict={dict}
+          row={counter}
+          onClose={() => setEditing(false)}
+        />
+      )}
     </div>
   );
 }
@@ -299,7 +236,7 @@ function EditCounterDialog({
             />
 
             <p className="flex items-start gap-2 rounded-lg border border-warning/30 bg-warning/15 px-3 py-2 text-xs text-warning-foreground">
-              <BadgePercent className="mt-0.5 size-4 shrink-0" />
+              <History className="mt-0.5 size-4 shrink-0" />
               {dict.counters.warning}
             </p>
 

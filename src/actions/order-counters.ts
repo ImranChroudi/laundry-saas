@@ -79,7 +79,7 @@ export async function increaseOrderCounterAction(
     return { ok: false, error: dict.counters.genericError };
   }
 
-  revalidatePath("/admin/counters");
+  revalidatePath(`/admin/branches/${parsed.data.branch_id}`);
   return {
     ok: true,
     changed: r.changed === true,

@@ -653,15 +653,20 @@ export function OrdersList({
                             {warned ? o.alreadyWarnedReset : o.warnCustomer}
                           </Button>
                         ) : null}
-                        <Button
-                          variant="outline"
-                          size="lg"
-                          className="text-destructive hover:text-destructive h-10 px-4"
-                          onClick={() => setToDelete(order)}
-                        >
-                          <Trash2 />
-                          {o.delete}
-                        </Button>
+                        {!orderIsFinished(order.status) ? (
+                          <Button
+                            variant="success"
+                            size="lg"
+                            className="h-10 px-4 bg-emerald-600 hover:bg-emerald-700 text-emerald-50"
+                            onClick={() => {
+                              setDetailOrder(order);
+                              handleMarkFinished();
+                            }}
+                          >
+                            <CheckCircle2 />
+                            {o.markFinished}
+                          </Button>
+                        ) : null}
                       </div>
                     </div>
                   );

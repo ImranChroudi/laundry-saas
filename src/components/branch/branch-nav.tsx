@@ -9,9 +9,19 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useTransition } from "react";
+import { useState, useTransition } from "react";
 
 import { signOutAction } from "@/actions/auth";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { cn } from "cn";
@@ -43,6 +53,7 @@ export function BranchNav({
   branchName: string | null;
 }) {
   const pathname = usePathname();
+  const [logoutOpen, setLogoutOpen] = useState(false);
   const [pending, startTransition] = useTransition();
 
   const signOut = (
@@ -50,7 +61,7 @@ export function BranchNav({
       type="button"
       variant="ghost"
       disabled={pending}
-      onClick={() => startTransition(() => signOutAction())}
+      onClick={() => setLogoutOpen(true)}
     >
       {pending ? <Loader2 className="size-4 animate-spin" /> : <LogOut className="size-4" />}
       <span>{dict.common.signOut}</span>
@@ -62,9 +73,7 @@ export function BranchNav({
       {/* Mobile / tablet top bar (< lg) */}
       <header className="sticky top-0 z-40 flex items-center justify-between gap-3 border-b bg-background/80 px-4 py-2.5 backdrop-blur-md supports-backdrop-filter:backdrop-blur-md lg:hidden">
         <Link href="/branch" className="flex items-center gap-2">
-          <span className="grid size-8 place-items-center rounded-xl bg-gradient-to-br from-primary to-secondary text-primary-foreground">
-            <ShoppingBag className="size-4" />
-          </span>
+          <img src="/logo.png" alt={dict.brand} className="size-8 rounded-xl" />
           <span className="font-heading text-base font-bold">{dict.brand}</span>
           {branchName ? (
             <Badge variant="secondary" className="hidden sm:inline-flex">
@@ -106,9 +115,7 @@ export function BranchNav({
       {/* Desktop sidebar (lg+), placed on the start/left via the layout order */}
       <aside className="sticky top-0 hidden h-dvh w-64 shrink-0 self-start flex-col border-e bg-card/70 p-4 lg:flex">
         <Link href="/branch" className="flex items-center gap-2">
-          <span className="grid size-9 place-items-center rounded-xl bg-gradient-to-br from-primary to-secondary text-primary-foreground shadow-sm">
-            <ShoppingBag className="size-4.5" />
-          </span>
+          <img src="/logo.png" alt={dict.brand} className="size-9 rounded-xl shadow-sm" />
           <span className="font-heading text-lg font-bold">{dict.brand}</span>
         </Link>
 
@@ -145,6 +152,32 @@ export function BranchNav({
 
         <div className="border-t pt-3">{signOut}</div>
       </aside>
+
+      <AlertDialog open={logoutOpen} onOpenChange={setLogoutOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{dict.branchHome.logoutTitle}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {dict.branchHome.logoutDescription}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={pending}>
+              {dict.branchHome.cancel}
+            </AlertDialogCancel>
+            <AlertDialogAction
+              disabled={pending}
+              onClick={() => startTransition(() => signOutAction())}
+            >
+              {pending ? (
+                <Loader2 className="size-4 animate-spin" />
+              ) : (
+                dict.branchHome.confirm
+              )}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </>
   );
 }

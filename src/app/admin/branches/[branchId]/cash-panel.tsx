@@ -51,6 +51,12 @@ export function CashPanel({
 }) {
   const [open, setOpen] = useState(false);
 
+  // Calculate balance from cash log entries
+  const calculatedBalance = useMemo(
+    () => logs.reduce((sum, log) => sum + Number(log.amount), 0),
+    [logs]
+  );
+
   const dateFmt = useMemo(
     () =>
       new Intl.DateTimeFormat(dict.branches.dateLocale, {
@@ -78,7 +84,7 @@ export function CashPanel({
               className="text-3xl font-semibold"
               dir="ltr"
             >
-              {formatMoney(dict, Number(branch.cash_balance))}
+              {formatMoney(dict, calculatedBalance)}
             </p>
             <p className="text-muted-foreground mt-1 text-sm">
               {dict.branchDetail.cashBalanceHint}

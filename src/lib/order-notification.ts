@@ -59,13 +59,10 @@ export function generateOrderMessage(input: {
   totalAmount: number;
   paid: boolean;
 }): string {
-  const name = input.customerName?.trim() || "";
   return [
-    `${NOTIFY_BRAND} :`,
-    `Bonjour ${name},`,
-    "Votre commande a été ajoutée avec succès ✅",
+    `${NOTIFY_BRAND} : Votre commande a été ajoutée avec succès ✅`,
     `Numéro de commande : ${input.orderNumber}`,
-    `Montant total : ${formatDh(input.totalAmount)} Dh`,
+    `Montant total : ${formatDh(input.totalAmount)} DH`,
     `Payé : ${input.paid ? "oui" : "non"}`,
   ].join("\n");
 }

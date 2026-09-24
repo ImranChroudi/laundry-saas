@@ -3,6 +3,8 @@
 import { revalidatePath } from "next/cache";
 
 import { requireBranch } from "@/lib/auth/guard";
+import { assertBranchReadyForOrder } from "@/lib/attendance";
+import { branchLocalDate } from "@/lib/dates";
 import { getDict } from "@/lib/i18n/get-dictionary";
 import { createClient } from "@/lib/supabase/server";
 import {
@@ -21,20 +23,28 @@ async function getBranchScope(): Promise<
 > {
   const dict = await getDict();
   const session = await requireBranch();
-  if (!session.branch || !session.profile) {
+  if (!session.branch) {
     return { ok: false, error: dict.orders.unauthorized };
   }
 
-  // Try to find employee record matching the profile name
+  // The order is attributed to the employee currently present at this branch
+  // (their attendance row for the branch's local date has no logout yet).
   const supabase = await createClient();
-  const { data: employee } = await supabase
-    .from("employees")
-    .select("id")
+  const { data: present } = await supabase
+    .from("attendance")
+    .select("employee_id")
     .eq("branch_id", session.branch.id)
-    .ilike("name", session.profile.full_name)
+    .eq("date", branchLocalDate(session.branch.timezone ?? "UTC"))
+    .is("last_logout", null)
+    .order("first_login", { ascending: true })
+    .limit(1)
     .maybeSingle();
 
-  return { ok: true, branchId: session.branch.id, employeeId: employee?.id || null };
+  return {
+    ok: true,
+    branchId: session.branch.id,
+    employeeId: present?.employee_id || null,
+  };
 }
 
 function calculateSubtotal(items: OrderValues["items"]): number {
@@ -159,6 +169,14 @@ export async function createOrderAction(
   const dict = await getDict();
   const scope = await getBranchScope();
   if (!scope.ok) return scope;
+
+  const ready = await assertBranchReadyForOrder(scope.branchId);
+  if (!ready.ok) {
+    if (ready.reason === "NO_EMPLOYEE_PRESENT") {
+      return { ok: false, error: dict.orders.noEmployeeRegistered };
+    }
+    return { ok: false, error: dict.orders.genericError };
+  }
 
   if (!scope.employeeId) {
     return { ok: false, error: dict.orders.noEmployeeRegistered };

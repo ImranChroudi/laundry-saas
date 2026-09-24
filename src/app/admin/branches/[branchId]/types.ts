@@ -87,3 +87,10 @@ export type AttendancePunchRow = {
     matricule: string;
   } | null;
 };
+
+export type CounterRow = {
+  branch_id: string;
+  branch_name: string;
+  is_active: boolean;
+  current_order_number: number;
+};

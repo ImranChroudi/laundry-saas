@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Cairo } from "next/font/google";
 import { Toaster } from "@/components/ui/sonner";
 import "./globals.css";
@@ -10,14 +10,36 @@ const cairo = Cairo({
 });
 
 export const metadata: Metadata = {
-  title: "صالون غسيل الملابس — دار الغسيل",
-  description:
-    "تطبيق إدارة مغاسل الملابس: الطلبات، الزبناء، الخدمات، الموظفون، والمحاسبة",
+  title: "مصبة - نظام إدارة المغاسل",
+  description: "نظام إدارة المغاسل - طلبات، حضور، إحصائيات، عملاء",
+  metadataBase: new URL("https://hicham-laundry.vercel.app"),
+  manifest: "/manifest.json",
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: "default",
+    title: "مصبة",
+  },
+  formatDetection: {
+    telephone: false,
+  },
+};
+
+export const viewport: Viewport = {
+  themeColor: "#2563eb",
+  width: "device-width",
+  initialScale: 1,
+  maximumScale: 1,
+  userScalable: false,
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="ar" dir="rtl" className={`${cairo.variable} antialiased`}>
+      <head>
+        <link rel="icon" href="/favicon.ico" sizes="any" />
+        <link rel="apple-touch-icon" href="/logo.png" />
+        <link rel="manifest" href="/manifest.json" />
+      </head>
       <body className="min-h-full flex flex-col">
         {children}
         <Toaster />

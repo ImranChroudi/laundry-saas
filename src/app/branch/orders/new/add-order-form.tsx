@@ -67,6 +67,11 @@ import {
   type NotifyMethod,
 } from "@/lib/order-notification";
 
+// Phone validation helper
+function isValidMoroccanPhone(phone: string): boolean {
+  return normalizeMoroccanPhone(phone) !== null;
+}
+
 type Service = {
   id: string;
   name: string;
@@ -276,7 +281,12 @@ export function AddOrderForm({
     if (service) {
       setQuantity(1);
       if (service.has_serial) {
-        setSerialNumber(getNextSerial(serviceId));
+        // Use the service's serial_number from database as starting point,
+        // then increment based on items already added for this service
+        const serviceBaseSerial = service.serial_number ? parseInt(service.serial_number) : 0;
+        const currentOrderSerial = itemsSerialCounters[serviceId] || 0;
+        const nextSerial = Math.max(serviceBaseSerial, currentOrderSerial) + 1;
+        setSerialNumber(nextSerial);
       } else {
         setSerialNumber(null);
       }
@@ -287,7 +297,7 @@ export function AddOrderForm({
   };
 
   // Add basket number
-  const handleAddBasket = async () => {
+  const handleAddBasket = () => {
     if (!newBasketNumber.trim()) return;
 
     if (basketNumbers.includes(newBasketNumber.trim())) {
@@ -295,25 +305,9 @@ export function AddOrderForm({
       return;
     }
 
-    // Check if basket is occupied (excluding current order items being edited)
-    setCheckingBasket(newBasketNumber.trim());
-    const response = await fetch("/api/branch/orders/check-basket", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        branchId,
-        basketNumber: newBasketNumber.trim(),
-        excludeOrderId: existingOrder?.id,
-      }),
-    });
-    const data = await response.json();
-    setCheckingBasket(null);
-
-    if (!data.available) {
-      setBasketError(o.basketAlreadyOccupied.replace("{number}", newBasketNumber.trim()));
-      return;
-    }
-
+    // Baskets are NOT checked for occupancy while building the order — the
+    // server enforces availability at submit (occupyBaskets), so employees are
+    // never blocked mid-form when adding a new order.
     setBasketNumbers((prev) => [...prev, newBasketNumber.trim()]);
     setNewBasketNumber("");
     setBasketError(null);
@@ -352,7 +346,8 @@ export function AddOrderForm({
       return;
     }
 
-    const serial = service.has_serial ? getNextSerial(selectedServiceId) : undefined;
+    // Use the serialNumber state that was already set in handleServiceSelect
+    const serial = service.has_serial ? serialNumber : undefined;
 
     const newItem: OrderItem = {
       service_id: service.id,
@@ -365,7 +360,7 @@ export function AddOrderForm({
 
     setOrderItems((prev) => [...prev, newItem]);
 
-    // Update serial counter
+    // Update serial counter to the value we just used
     if (serial) {
       setItemsSerialCounters((prev) => ({
         ...prev,
@@ -405,6 +400,8 @@ export function AddOrderForm({
       }
       if (!customerPhone.trim()) {
         errors.customerPhone = o.validation.customerPhoneRequired;
+      } else if (!isValidMoroccanPhone(customerPhone.trim())) {
+        errors.customerPhone = o.validation.customerPhoneInvalid;
       }
     }
 
@@ -646,13 +643,38 @@ export function AddOrderForm({
                 <Input
                   id="customer-phone"
                   value={customerPhone}
-                  onChange={(e) => handleCustomerSearch("phone", customerName, e.target.value)}
+                  onChange={(e) => {
+                    // Only allow digits and + sign
+                    let value = e.target.value.replace(/[^\d+]/g, '');
+                    // Only allow + at the start
+                    if (value.indexOf('+') > 0) {
+                      value = value.replace(/\+/g, '');
+                    }
+                    handleCustomerSearch("phone", customerName, value);
+                    setCustomerPhone(value);
+                    // Real-time validation
+                    if (value.trim() && !isValidMoroccanPhone(value.trim())) {
+                      setValidationErrors((prev) => ({
+                        ...prev,
+                        customerPhone: o.validation.customerPhoneInvalid,
+                      }));
+                    } else {
+                      setValidationErrors((prev) => {
+                        const next = { ...prev };
+                        if (next.customerPhone === o.validation.customerPhoneInvalid) {
+                          delete next.customerPhone;
+                        }
+                        return next;
+                      });
+                    }
+                  }}
                   placeholder={o.customerPhonePlaceholder}
                   disabled={!!selectedCustomerId}
                   autoComplete="off"
                   dir="ltr"
                   className="text-start"
                   inputMode="tel"
+                  pattern="[\\d+]*"
                 />
                 {validationErrors.customerPhone && (
                   <p className="text-destructive text-sm">{validationErrors.customerPhone}</p>
@@ -744,8 +766,9 @@ export function AddOrderForm({
               {services.length === 0 ? (
                 <p className="text-muted-foreground text-sm">{o.noServicesAvailable}</p>
               ) : (
-                <div className="grid grid-cols-2 gap-2 mt-2 sm:grid-cols-3 lg:grid-cols-4">
-                  {services.map((service) => {
+                <div className="overflow-x-auto pb-2">
+                  <div className="flex gap-2 mt-2 min-w-max" style={{ minWidth: 'max-content' }}>
+                    {services.map((service) => {
                     const isSelected = selectedServiceId === service.id;
                     return (
                       <button
@@ -774,7 +797,8 @@ export function AddOrderForm({
                     );
                   })}
                 </div>
-              )}
+              </div>
+            )}
             </div>
 
             {/* Selected Service Details */}

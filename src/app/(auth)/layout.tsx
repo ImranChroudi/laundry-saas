@@ -1,4 +1,4 @@
-import { ShoppingBag, Sparkles, ShieldCheck, Timer } from "lucide-react";
+import { Sparkles, ShieldCheck, Timer } from "lucide-react";
 
 import { LanguageSwitcher } from "@/components/auth/language-switcher";
 import { Card, CardContent } from "@/components/ui/card";
@@ -15,9 +15,7 @@ export default async function AuthLayout({ children }: { children: React.ReactNo
 
       <header className="relative z-10 flex items-center justify-between px-4 py-4 sm:px-6">
         <span className="font-heading flex items-center gap-2 text-lg font-bold">
-          <span className="grid size-9 place-items-center rounded-xl bg-gradient-to-br from-primary to-secondary text-primary-foreground shadow-sm">
-            <ShoppingBag className="size-4.5" />
-          </span>
+          <img src="/logo.png" alt={dict.brand} className="size-9 rounded-xl shadow-sm" />
           {dict.brand}
         </span>
         <LanguageSwitcher lang={lang} dict={dict} />
@@ -46,7 +44,7 @@ export default async function AuthLayout({ children }: { children: React.ReactNo
                   <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-white/15">
                     <Icon className="size-4.5" />
                   </span>
-                  <span className="text-sm font-medium">{label}</span>
+                  <span className="text-sm font-medium mb-2">{label}</span>
                 </div>
               ))}
             </div>

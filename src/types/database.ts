@@ -25,6 +25,8 @@ export type Database = {
           role: Database["public"]["Enums"]["user_role"];
           settings: Json;
           is_phone_verified: boolean;
+          is_active: boolean;
+          last_login_at: string | null;
           created_at: string;
           updated_at: string;
         };
@@ -35,6 +37,8 @@ export type Database = {
           role?: Database["public"]["Enums"]["user_role"];
           settings?: Json;
           is_phone_verified?: boolean;
+          is_active?: boolean;
+          last_login_at?: string | null;
           created_at?: string;
           updated_at?: string;
         };
@@ -45,6 +49,8 @@ export type Database = {
           role?: Database["public"]["Enums"]["user_role"];
           settings?: Json;
           is_phone_verified?: boolean;
+          is_active?: boolean;
+          last_login_at?: string | null;
           created_at?: string;
           updated_at?: string;
         };
@@ -54,6 +60,32 @@ export type Database = {
             columns: ["id"];
             isOneToOne: true;
             referencedRelation: "users";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      admin_permissions: {
+        Row: {
+          user_id: string;
+          permissions: Json;
+          updated_at: string;
+        };
+        Insert: {
+          user_id: string;
+          permissions?: Json;
+          updated_at?: string;
+        };
+        Update: {
+          user_id?: string;
+          permissions?: Json;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "admin_permissions_user_id_fkey";
+            columns: ["user_id"];
+            isOneToOne: true;
+            referencedRelation: "profiles";
             referencedColumns: ["id"];
           },
         ];
@@ -114,6 +146,7 @@ export type Database = {
           is_deleted: boolean;
           last_login: string | null;
           last_logout: string | null;
+          timezone: string;
           created_at: string;
           updated_at: string;
         };
@@ -127,6 +160,7 @@ export type Database = {
           deleted_at?: string | null;
           last_login?: string | null;
           last_logout?: string | null;
+          timezone?: string;
           created_at?: string;
           updated_at?: string;
         };
@@ -140,6 +174,7 @@ export type Database = {
           deleted_at?: string | null;
           last_login?: string | null;
           last_logout?: string | null;
+          timezone?: string;
           created_at?: string;
           updated_at?: string;
         };

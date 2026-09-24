@@ -1,4 +1,4 @@
-import { utcToday } from "@/lib/dates";
+import { branchLocalDate } from "@/lib/dates";
 import { createClient } from "@/lib/supabase/server";
 
 export type OrderReadiness =
@@ -20,7 +20,7 @@ export async function assertBranchReadyForOrder(
 
   const { data: branch } = await supabase
     .from("branches")
-    .select("is_active")
+    .select("is_active, timezone")
     .eq("id", branchId)
     .is("deleted_at", null)
     .maybeSingle();
@@ -32,7 +32,7 @@ export async function assertBranchReadyForOrder(
     .from("attendance")
     .select("id", { count: "exact", head: true })
     .eq("branch_id", branchId)
-    .eq("date", utcToday())
+    .eq("date", branchLocalDate(branch.timezone ?? "UTC"))
     .is("last_logout", null);
 
   if ((count ?? 0) < 1) return { ok: false, reason: "NO_EMPLOYEE_PRESENT" };

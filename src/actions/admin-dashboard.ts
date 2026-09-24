@@ -23,6 +23,13 @@ export type AdminDashboardReport = {
   oldOrders: number;
   totalCustomers: number;
   monthlyIncome: number;
+  todayExpenses: number;
+  monthlyExpenses: number;
+  totalSalaries: number;
+  todayRevenue: number;
+  monthlyRevenue: number;
+  todayProfile: number;
+  monthlyProfile: number;
   todayAttendance: DashboardAttendanceRow[];
   yesterdayAttendance: DashboardAttendanceRow[];
 };
@@ -47,9 +54,10 @@ async function safeCount(then: CountThen, label: string): Promise<number> {
   }
 }
 
-async function safeSum<T extends { total_price: number }>(
+async function safeSum<T extends Record<string, number | null>>(
   then: DataThen<T>,
-  label: string
+  label: string,
+  field: keyof T
 ): Promise<number> {
   try {
     const { data, error } = await then;
@@ -57,7 +65,7 @@ async function safeSum<T extends { total_price: number }>(
       console.error(`[admin-dashboard] ${label} sum failed`, error);
       return 0;
     }
-    return (data ?? []).reduce((sum, row) => sum + Number(row.total_price || 0), 0);
+    return (data ?? []).reduce((sum, row) => sum + Number(row[field] || 0), 0);
   } catch (error) {
     console.error(`[admin-dashboard] ${label} sum failed`, error);
     return 0;
@@ -89,6 +97,9 @@ export async function getAdminDashboardAction(): Promise<AdminDashboardResult> {
     oldCount,
     totalCustomersCount,
     monthlySum,
+    todayExpensesSum,
+    monthlyExpensesSum,
+    totalSalariesSum,
     attendanceResult,
   ] = await Promise.all([
     safeCount(
@@ -97,7 +108,8 @@ export async function getAdminDashboardAction(): Promise<AdminDashboardResult> {
     ),
     safeSum(
       supabase.from("orders").select("total_price").gte("created_at", todayStart),
-      "todayIncom"
+      "todayIncom",
+      "total_price"
     ),
     safeCount(
       supabase
@@ -137,7 +149,23 @@ export async function getAdminDashboardAction(): Promise<AdminDashboardResult> {
     ),
     safeSum(
       supabase.from("orders").select("total_price").gte("created_at", monthStart),
-      "monthlyIncome"
+      "monthlyIncome",
+      "total_price"
+    ),
+    safeSum(
+      supabase.from("expenses").select("amount").gte("created_at", todayStart),
+      "todayExpenses",
+      "amount"
+    ),
+    safeSum(
+      supabase.from("expenses").select("amount").gte("created_at", monthStart),
+      "monthlyExpenses",
+      "amount"
+    ),
+    safeSum(
+      supabase.from("employees").select("salary").eq("is_active", true),
+      "totalSalaries",
+      "salary"
     ),
     supabase
       .from("attendance")
@@ -161,6 +189,13 @@ export async function getAdminDashboardAction(): Promise<AdminDashboardResult> {
       oldOrders: oldCount,
       totalCustomers: totalCustomersCount,
       monthlyIncome: monthlySum,
+      todayExpenses: todayExpensesSum,
+      monthlyExpenses: monthlyExpensesSum,
+      totalSalaries: totalSalariesSum,
+      todayRevenue: todayIncomSum,
+      monthlyRevenue: monthlySum,
+      todayProfile: todayIncomSum - todayExpensesSum - totalSalariesSum,
+      monthlyProfile: monthlySum - monthlyExpensesSum - totalSalariesSum,
       todayAttendance: attendanceRows.filter((row) => row.date === today),
       yesterdayAttendance: attendanceRows.filter((row) => row.date === yesterday),
     },
