@@ -109,6 +109,26 @@ export async function createBranchUserAction(
     return { ok: false, error: dict.branchDetail.genericError };
   }
 
+  // Always create/repair the profile row. For a brand-new user the
+  // handle_new_user trigger creates it, but when we reuse an existing auth
+  // user (e.g. after a DB wipe) no profile exists and the app would reject
+  // the login at the profile gate.
+  const { error: profileError } = await service
+    .from("profiles")
+    .upsert(
+      {
+        id: user.user.id,
+        full_name: branch.name,
+        role: "branch_employee",
+        is_active: true,
+      },
+      { onConflict: "id" }
+    );
+
+  if (profileError) {
+    return { ok: false, error: dict.branchDetail.genericError };
+  }
+
   // Ensure branch_user_access is updated
   const { error: deleteAccessError } = await service
     .from("branch_user_access")

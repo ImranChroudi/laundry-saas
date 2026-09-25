@@ -291,13 +291,16 @@ export async function updateUserAction(input: unknown): Promise<ActionResult> {
   const service = createServiceClient();
   const { error: updateError } = await service
     .from("profiles")
-    .update({
-      role: parsed.data.role,
-      full_name: parsed.data.fullName,
-      is_active: parsed.data.isActive,
-      settings,
-    })
-    .eq("id", parsed.data.id);
+    .upsert(
+      {
+        id: parsed.data.id,
+        role: parsed.data.role,
+        full_name: parsed.data.fullName,
+        is_active: parsed.data.isActive,
+        settings,
+      },
+      { onConflict: "id" }
+    );
   if (updateError) return { ok: false, error: mapUserError(dict, updateError.message) };
 
   const accessError = await replaceBranchAccess(parsed.data.id, parsed.data.branchIds);
