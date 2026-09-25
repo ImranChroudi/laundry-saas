@@ -82,7 +82,7 @@ export const ar = {
     navDashboard: "لوحة التحكم",
     navBranches: "الفروع",
     navCounters: "عدادات الطلبات",
-    navUsers: "إدارة المستخدمين",
+    navUsers: "المستخدمين",
     navFinancial: "المالية",
     navReports: "التقارير",
     details: "التفاصيل",
