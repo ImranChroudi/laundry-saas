@@ -2,7 +2,7 @@
 
 import { getDict } from "@/lib/i18n/get-dictionary";
 import { createClient } from "@/lib/supabase/server";
-import { requireAdminPermissions } from "@/lib/auth/guard";
+import { requireOperational } from "@/lib/auth/guard";
 import type { BranchScope } from "@/lib/auth/roles";
 
 export type TimePeriod =
@@ -50,7 +50,7 @@ export type AttendanceData = {
 };
 
 async function getReportsScope(): Promise<BranchScope> {
-  const session = await requireAdminPermissions(["reports.view"]);
+  const session = await requireOperational();
   return session.access.branchScope;
 }
 
@@ -108,7 +108,7 @@ export async function getStatsAction(
   const dict = await getDict();
   const scope = await getReportsScope();
   const target = resolveBranchTarget(scope, filters.branchId);
-  if (!target) return { ok: false, error: dict.adminManagement.notAuthorized };
+  if (!target) return { ok: false, error: dict.reports.notAuthorized };
 
   const supabase = await createClient();
   const { from, to } = getDateRange(filters.period, filters.startDate, filters.endDate);
@@ -188,7 +188,7 @@ export async function getServiceDistributionAction(
   const dict = await getDict();
   const scope = await getReportsScope();
   const target = resolveBranchTarget(scope, filters.branchId);
-  if (!target) return { ok: false, error: dict.adminManagement.notAuthorized };
+  if (!target) return { ok: false, error: dict.reports.notAuthorized };
 
   const supabase = await createClient();
   const { from, to } = getDateRange(filters.period, filters.startDate, filters.endDate);
@@ -244,7 +244,7 @@ export async function getAttendanceAction(
   const dict = await getDict();
   const scope = await getReportsScope();
   const target = resolveBranchTarget(scope, filters.branchId);
-  if (!target) return { ok: false, error: dict.adminManagement.notAuthorized };
+  if (!target) return { ok: false, error: dict.reports.notAuthorized };
 
   const supabase = await createClient();
   const { from, to } = getDateRange(filters.period, filters.startDate, filters.endDate);
@@ -315,7 +315,7 @@ export async function getBranchesAction(): Promise<
 
   const { data, error } = await query.order("name");
 
-  if (error) return { ok: false, error: dict.adminManagement.notAuthorized };
+  if (error) return { ok: false, error: dict.reports.notAuthorized };
 
   return { ok: true, branches: data || [] };
 }

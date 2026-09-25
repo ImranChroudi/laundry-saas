@@ -36,6 +36,7 @@ import type {
   AttendancePunchRow,
   AttendanceRow,
   CashLogRow,
+  CashRow,
   CounterRow,
   DetailBranch,
   EmployeeRow,
@@ -54,6 +55,7 @@ export type BranchSectionErrors = {
   punches: boolean;
   orders: boolean;
   counter: boolean;
+  cash: boolean;
   permissions: boolean;
 };
 
@@ -69,6 +71,7 @@ export function BranchDetailBoard({
   yesterdayAttendance,
   punches,
   counter,
+  cash,
   canAdjustCash,
   accountHasUser,
   errors,
@@ -84,6 +87,7 @@ export function BranchDetailBoard({
   yesterdayAttendance: AttendanceRow[];
   punches: AttendancePunchRow[];
   counter: CounterRow | null;
+  cash: CashRow | null;
   canAdjustCash: boolean;
   accountHasUser: boolean;
   errors: BranchSectionErrors;
@@ -138,6 +142,7 @@ export function BranchDetailBoard({
             dict={dict}
             branch={branch}
             logs={logs}
+            cash={cash}
             canAdjustCash={canAdjustCash}
           />
         );
@@ -194,7 +199,7 @@ export function BranchDetailBoard({
         );
       case "counter":
         return errors.counter ? (
-          <SectionError message={d.servicesError} retryLabel={retryLabel} />
+          <SectionError message={dict.counters.countersError} retryLabel={retryLabel} />
         ) : (
           <CounterPanel dict={dict} counter={counter} canManage={canAdjustCash} />
         );

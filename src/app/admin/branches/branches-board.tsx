@@ -14,6 +14,7 @@ import {
   RotateCcw,
   Search,
   Trash2,
+  Banknote,
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -24,6 +25,7 @@ import {
   setBranchActiveAction,
   softDeleteBranchAction,
 } from "@/actions/branches";
+import { adjustCashAction } from "@/actions/branch-operations";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
@@ -62,6 +64,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { formatMoney } from "@/lib/format";
 import type { Dict } from "@/lib/i18n/dictionaries";
 
 import { BranchFormDialog, type BranchRow } from "./branch-form-dialog";
@@ -75,14 +78,18 @@ function replacePlaceholders(template: string, values: Record<string, string>) {
   );
 }
 
+import { ROLE } from "@/lib/auth/roles";
+
 export function BranchesBoard({
   dict,
   branches,
   initialError,
+  userRole,
 }: {
   dict: Dict;
   branches: BranchRow[];
   initialError: string | null;
+  userRole: string;
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -156,6 +163,7 @@ export function BranchesBoard({
             {dict.branches.description}
           </p>
         </div>
+        {userRole === ROLE.SUPER_ADMIN && (
         <Button
           onClick={() => {
             setEditing(null);
@@ -165,6 +173,7 @@ export function BranchesBoard({
           <Plus />
           {dict.branches.add}
         </Button>
+      )}
       </div>
 
       <Card>
@@ -251,6 +260,7 @@ export function BranchesBoard({
                       <TableHead>{dict.branches.email}</TableHead>
                       <TableHead>{dict.branches.phone}</TableHead>
                       <TableHead>{dict.branches.status}</TableHead>
+                      <TableHead className="text-end">{dict.branchDetail.cashBalance}</TableHead>
                       <TableHead>{dict.branches.created}</TableHead>
                       <TableHead>{dict.branches.lastLogin}</TableHead>
                       <TableHead>{dict.branches.lastLogout}</TableHead>
@@ -289,6 +299,12 @@ export function BranchesBoard({
                         </TableCell>
                         <TableCell className="whitespace-nowrap text-sm">
                           {fmtDate(b.last_logout)}
+                        </TableCell>
+                        <TableCell className="text-end font-mono tabular-nums">
+                          {b.cash_balance != null
+                            ? formatMoney(dict, b.cash_balance)
+                            : dict.branches.dash}
+                          <span className="text-muted-foreground text-xs ml-1">{dict.orders.currency}</span>
                         </TableCell>
                         <TableCell className="text-end">
                           <BranchRowActions
@@ -341,6 +357,15 @@ export function BranchesBoard({
                       <div className="flex items-center gap-2" dir="ltr">
                         <Phone className="h-3.5 w-3.5 shrink-0" />
                         <dd className="ms-0">{b.phone || dict.branches.dash}</dd>
+                      </div>
+                      <div className="flex items-center gap-2" dir="ltr">
+                        <span className="text-muted-foreground">{dict.branchDetail.cashBalance}</span>
+                        <dd className="ms-0 font-mono tabular-nums">
+                          {b.cash_balance != null
+                            ? formatMoney(dict, b.cash_balance)
+                            : dict.branches.dash}
+                          <span className="text-muted-foreground text-xs ml-1">{dict.orders.currency}</span>
+                        </dd>
                       </div>
                       <div className="text-muted-foreground mt-2 space-y-0.5 text-xs">
                         <p>
@@ -535,6 +560,39 @@ function BranchRowActions({
   onDelete: () => void;
   onRestore: () => void;
 }) {
+  const [cashOpen, setCashOpen] = useState(false);
+  const [cashAmount, setCashAmount] = useState("");
+  const [cashNote, setCashNote] = useState("");
+  const [cashSubtract, setCashSubtract] = useState(false);
+  const [cashPending, setCashPending] = useState(false);
+  const router = useRouter();
+
+  const handleAdjustCash = async () => {
+    const amount = Number(cashAmount);
+    if (!amount || amount <= 0) {
+      toast.error("Invalid amount");
+      return;
+    }
+    setCashPending(true);
+    const result = await adjustCashAction({
+      branch_id: branch.id,
+      amount,
+      subtract: cashSubtract,
+      note: cashNote || undefined,
+    });
+    setCashPending(false);
+    if (!result.ok) {
+      toast.error(result.error);
+      return;
+    }
+    toast.success("Cash adjusted successfully");
+    setCashOpen(false);
+    setCashAmount("");
+    setCashNote("");
+    setCashSubtract(false);
+    router.refresh();
+  };
+
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -571,6 +629,10 @@ function BranchRowActions({
               {branch.is_active
                 ? dict.branches.deactivate
                 : dict.branches.activate}
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={() => setCashOpen(true)}>
+              <Banknote />
+              {dict.branchDetail.adjustCash}
             </DropdownMenuItem>
             <DropdownMenuSeparator />
             <DropdownMenuItem variant="destructive" onClick={onDelete}>

@@ -9,6 +9,7 @@ export const dynamic = "force-dynamic";
 
 export default async function BranchHomePage() {
   const [session, dict] = await Promise.all([requireBranch(), getDict()]);
+  console.log(session);
 
   let todayAttendance: {
     id: string;
@@ -19,6 +20,7 @@ export default async function BranchHomePage() {
 
   if (session.branch) {
     const supabase = await createClient();
+
     const { data } = await supabase
       .from("attendance")
       .select("id, employee_id, first_login, last_logout")

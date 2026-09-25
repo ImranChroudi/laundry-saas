@@ -62,28 +62,65 @@ export async function createBranchUserAction(
 
   const service = createServiceClient();
 
-  const { data: user, error: createError } =
-    await service.auth.admin.createUser({
+  // First, try to find existing user with this email
+  const { data: existingUsers } = await service.auth.admin.listUsers({
+    perPage: 1000,
+  });
+
+  let userId: string | null = null;
+  if (existingUsers?.users) {
+    const existingUser = existingUsers.users.find(u => u.email?.toLowerCase() === branch.email.toLowerCase());
+    if (existingUser) {
+      userId = existingUser.id;
+    }
+  }
+
+  let user: { user: { id: string } | null } | null = null;
+  let createError: any = null;
+
+  if (userId) {
+    // Update existing user
+    const { error: updateError } = await service.auth.admin.updateUserById(userId, {
+      password: parsed.data.password,
+      email_confirm: true,
+      user_metadata: { full_name: branch.name },
+    });
+    if (!updateError) {
+      user = { user: { id: userId } };
+    } else {
+      createError = updateError;
+    }
+  } else {
+    // Create new user
+    const result = await service.auth.admin.createUser({
       email: branch.email.toLowerCase(),
       password: parsed.data.password,
       email_confirm: true,
       user_metadata: { full_name: branch.name },
     });
+    user = result.data;
+    createError = result.error;
+  }
 
-  if (createError || !user.user) {
+  if (createError || !user?.user) {
     if (/user_already_exists|already registered/i.test(createError?.message ?? "")) {
       return { ok: false, error: dict.branchDetail.emailTaken };
     }
     return { ok: false, error: dict.branchDetail.genericError };
   }
 
+  // Ensure branch_user_access is updated
+  const { error: deleteAccessError } = await service
+    .from("branch_user_access")
+    .delete()
+    .eq("branch_id", branch.id);
+
   const { error: accessError } = await service
     .from("branch_user_access")
     .insert({ branch_id: branch.id, user_id: user.user.id });
 
   if (accessError) {
-    // Do not leave an orphan auth user behind if the link fails.
-    await service.auth.admin.deleteUser(user.user.id);
+    await service.auth.admin.deleteUser(user.user.id).catch(() => undefined);
     return { ok: false, error: dict.branchDetail.genericError };
   }
 

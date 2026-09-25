@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 
-import { requireAdminPermissions } from "@/lib/auth/guard";
+import { requireOperational } from "@/lib/auth/guard";
 import { getDict } from "@/lib/i18n/get-dictionary";
 import { createClient } from "@/lib/supabase/server";
 
@@ -14,7 +14,7 @@ export const metadata: Metadata = {
 
 export default async function AdminReportsPage() {
   const [session, dict] = await Promise.all([
-    requireAdminPermissions(["reports.view"]),
+    requireOperational(),
     getDict(),
   ]);
 

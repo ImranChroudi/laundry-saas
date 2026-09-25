@@ -45,6 +45,7 @@ export type BranchRow = {
   last_logout: string | null;
   created_at: string;
   updated_at: string;
+  cash_balance: number;
 };
 
 export function BranchFormDialog({

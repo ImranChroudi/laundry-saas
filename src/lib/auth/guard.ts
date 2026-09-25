@@ -1,12 +1,11 @@
 import { redirect } from "next/navigation";
 
 import {
+  ROLE,
   canAccessDashboard,
   canLogin,
-  hasPermission,
   isBranchEmployee,
   toBranchScope,
-  type AdminPermissionKey,
   type BranchScope,
   type Role,
 } from "@/lib/auth/roles";
@@ -15,7 +14,7 @@ import { createClient } from "@/lib/supabase/server";
 export type PendingLoginState = "pending" | "expired" | "none";
 
 export type AdminAccess = {
-  permissions: readonly string[];
+  /** Branch ids the profile may operate on (super_admin = global). */
   branchScope: BranchScope;
 };
 
@@ -27,7 +26,7 @@ export type AdminUser = {
     full_name: string;
     is_active: boolean;
   };
-  /** Permission keys + branch scope this admin may operate with. */
+  /** Branch scope this admin may operate with (mirrors SQL has_branch_access). */
   access: AdminAccess;
 };
 
@@ -99,57 +98,71 @@ export async function requireAdmin(): Promise<AdminUser> {
   };
 }
 
-/** Fetch the admin's granted permission set + branch scope for action guards. */
+/** Fetch the admin's granted branch scope for action guards. */
 async function buildAdminAccess(profile: {
   id: string;
   role: Role;
 }): Promise<AdminAccess> {
   const supabase = await createClient();
 
-  const [permissionsRow, accessRows] = await Promise.all([
-    supabase
-      .from("admin_permissions")
-      .select("permissions")
-      .eq("user_id", profile.id)
-      .maybeSingle(),
-    supabase
-      .from("branch_user_access")
-      .select("branch_id")
-      .eq("user_id", profile.id),
-  ]);
+  const { data: accessRows } = await supabase
+    .from("branch_user_access")
+    .select("branch_id")
+    .eq("user_id", profile.id);
 
   return {
-    permissions:
-      (permissionsRow.data?.permissions as string[] | undefined) ?? [],
     branchScope: toBranchScope(
       profile.role,
-      (accessRows.data ?? []).map((row) => row.branch_id)
+      (accessRows ?? []).map((row) => row.branch_id)
     ),
   };
 }
 
 /**
- * Gate for /admin/**: same as requireAdmin but the returned `access` is
- * additionally filtered: an `admin` must hold EVERY listed permission key
- * (super_admin passes regardless of keys). Use inside admin sub-actions.
+ * True when `session` may operate on `branchId` (RSL-mirror): super_admin is
+ * global; admin/accountant must be assigned. Use in server actions before any
+ * branch-scoped write/read so bad branch ids are rejected without hitting RLS.
  */
-export async function requireAdminPermissions(
-  required: readonly AdminPermissionKey[]
-): Promise<AdminUser> {
-  const supabase = await createClient();
-  const session = await requireAdmin();
+export function canAccessBranch(
+  session: AdminUser | null | undefined,
+  branchId: string | null | undefined
+): boolean {
+  if (!session || !branchId) return false;
+  if (session.profile.role === ROLE.SUPER_ADMIN) return true;
+  return session.access.branchScope.branchIds.includes(branchId);
+}
 
-  for (const key of required) {
-    if (
-      !canAccessDashboard(session.profile.role) ||
-      !hasPermission(session.profile, session.access.permissions, key)
-    ) {
-      await supabase.auth.signOut();
-      redirect("/login");
-    }
+/**
+ * Gate for /admin/**: requireAdmin but only for a restricted role set.
+ * Defaults to the dashboard roles (super_admin/admin/accountant). Throws a
+ * redirect to /login for non-authorized roles.
+ */
+export async function requireRole(
+  allowed?: readonly Role[]
+): Promise<AdminUser> {
+  const session = await requireAdmin();
+  if (allowed && !(allowed as readonly string[]).includes(session.profile.role)) {
+    redirect("/login");
   }
   return session;
 }
+
+/** Gate restricted to active super admins (user management, counters...). */
+export async function requireSuperAdmin(): Promise<AdminUser> {
+  const session = await requireRole([ROLE.SUPER_ADMIN]);
+  return session;
+}
+
+/** Gate restricted to super_admin + admin (reports, operational dashboards). */
+export async function requireOperational(): Promise<AdminUser> {
+  return requireRole([ROLE.SUPER_ADMIN, ROLE.ADMIN]);
+}
+
+/** Gate restricted to super_admin + admin + accountant (financial screens). */
+export async function requireFinancial(): Promise<AdminUser> {
+  return requireRole([ROLE.SUPER_ADMIN, ROLE.ADMIN, ROLE.ACCOUNTANT]);
+}
+
 export async function redirectIfAuthenticated(): Promise<void> {
   const supabase = await createClient();
 
@@ -269,7 +282,12 @@ export async function requireBranch(): Promise<BranchUserSession> {
       .is("deleted_at", null)
       .maybeSingle();
     if (branchRow) {
-      branch = branchRow;
+      branch = {
+        ...branchRow,
+        cash_balance: branchRow.cash_balance ?? 0,
+      };
+    }
+    if (branch) {
       const { data: crew } = await supabase
         .from("employees")
         .select("id, matricule, name, is_active")
@@ -278,7 +296,6 @@ export async function requireBranch(): Promise<BranchUserSession> {
       employees = crew ?? [];
     }
   }
-
   return {
     user: { id: user.id, email: user.email },
     profile,

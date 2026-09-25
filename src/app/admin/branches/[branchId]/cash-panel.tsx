@@ -36,26 +36,26 @@ import {
   type AdjustCashValues,
 } from "@/lib/validators/branch-operations";
 
-import type { CashLogRow, DetailBranch } from "./types";
+import type { CashLogRow, DetailBranch, CashRow } from "./types";
 
 export function CashPanel({
   dict,
   branch,
   logs,
+  cash,
   canAdjustCash,
 }: {
   dict: Dict;
   branch: DetailBranch;
   logs: CashLogRow[];
+  cash: CashRow | null;
   canAdjustCash: boolean;
 }) {
   const [open, setOpen] = useState(false);
+  
 
-  // Calculate balance from cash log entries
-  const calculatedBalance = useMemo(
-    () => logs.reduce((sum, log) => sum + Number(log.amount), 0),
-    [logs]
-  );
+  // Use balance from branch_cash table
+  const balance = branch.cash_balance;
 
   const dateFmt = useMemo(
     () =>
@@ -84,7 +84,7 @@ export function CashPanel({
               className="text-3xl font-semibold"
               dir="ltr"
             >
-              {formatMoney(dict, calculatedBalance)}
+              {formatMoney(dict, balance)}
             </p>
             <p className="text-muted-foreground mt-1 text-sm">
               {dict.branchDetail.cashBalanceHint}

@@ -71,7 +71,7 @@ as $$
     select 1
     from public.profiles p
     where p.id = (select auth.uid())::uuid
-      and p.role in ('super_admin', 'admin')
+      and p.role in ('super_admin', 'admin', 'accountant')
   );
 $$;
 

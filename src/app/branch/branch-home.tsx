@@ -52,7 +52,8 @@ type BranchHomeBranch = {
   name: string;
   email: string;
   phone: string | null;
-  cash_balance: number;
+  cash_balance?: number;
+  branch_cash?: { balance: number }[] | null;
   is_active: boolean;
 } | null;
 
@@ -196,6 +197,8 @@ export function BranchHome({
 
   return (
     <div className="grid gap-5">
+
+      
       <header className="animate-fade-in-up relative overflow-hidden rounded-3xl bg-[url('/background.png')] bg-cover bg-center p-6 text-white shadow-lifted sm:p-8 before:absolute before:inset-0 before:bg-gradient-to-l before:from-primary/90 before:via-primary/60 before:to-transparent before:rounded-3xl">
         <div className="pointer-events-none absolute -top-16 -end-16 size-52 rounded-full bg-white/10" />
         <div className="pointer-events-none absolute -bottom-24 -start-12 size-64 rounded-full bg-white/10" />
@@ -252,7 +255,7 @@ export function BranchHome({
               </CardHeader>
               <CardContent>
                 <p className="text-2xl font-bold tabular-nums">
-                  {formatMoney(dict, branch.cash_balance ?? 0)}
+                  {formatMoney(dict, branch?.cash_balance ?? 0)} 
                 </p>
               </CardContent>
             </Card>
@@ -342,7 +345,7 @@ export function BranchHome({
                   </span>
                   <CardTitle className="text-base">{d.newOrder}</CardTitle>
                 </CardHeader>
-                <CardContent className="flex items-center justify-between gap-2">
+                <CardContent className="flex items-center justify-between">
                   <p className="text-muted-foreground text-sm">{d.newOrderDesc}</p>
                   <ChevronLeft className="text-muted-foreground size-4 transition-transform group-hover:-translate-x-0.5" />
                 </CardContent>

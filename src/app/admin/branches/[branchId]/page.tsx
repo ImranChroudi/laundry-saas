@@ -2,9 +2,10 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 
 import { BranchDetailBoard } from "./branch-detail-board";
-import type { AttendanceRow, RecentOrderRow, CounterRow } from "./types";
+import type { BranchSectionErrors } from "./branch-detail-board";
+import type { AttendanceRow, RecentOrderRow, CounterRow, CashRow } from "./types";
 
-import { requireAdmin } from "@/lib/auth/guard";
+import { requireOperational } from "@/lib/auth/guard";
 import { utcToday, utcYesterday } from "@/lib/dates";
 import { getDict } from "@/lib/i18n/get-dictionary";
 import { createClient } from "@/lib/supabase/server";
@@ -19,7 +20,7 @@ export default async function BranchDetailPage({
   params: Promise<{ branchId: string }>;
 }) {
   const { branchId } = await params;
-  await requireAdmin();
+  await requireOperational();
   const dict = await getDict();
 
   const supabase = await createClient();
@@ -39,11 +40,12 @@ export default async function BranchDetailPage({
     isSuperResult,
     ordersResult,
     counterResult,
+    cashResult,
   ] = await Promise.all([
     supabase
       .from("branches")
       .select(
-        "id, name, email, phone, is_active, is_deleted, cash_balance, created_at, updated_at, last_login, last_logout"
+        "id, name, email, phone, cash_balance, is_active, is_deleted, created_at, updated_at, last_login, last_logout"
       )
       .eq("id", branchId)
       .maybeSingle(),
@@ -99,7 +101,12 @@ export default async function BranchDetailPage({
       .limit(10),
     supabase
       .from("branch_order_counters")
-      .select("branch_id, branch:branches(name), is_active, current_order_number")
+      .select("branch_id, branch:branches(name), current_order_number")
+      .eq("branch_id", branchId)
+      .maybeSingle(),
+    supabase
+      .from("branch_cash")
+      .select("balance")
       .eq("branch_id", branchId)
       .maybeSingle(),
   ]);
@@ -114,7 +121,35 @@ export default async function BranchDetailPage({
     notFound();
   }
 
-  const errors = {
+  // Ensure branch_order_counters exists for this branch
+  let counterData = counterResult.data;
+  if (!counterData) {
+    // Check if orders exist to determine starting number
+    const { data: maxOrder } = await supabase
+      .from("orders")
+      .select("order_number")
+      .eq("branch_id", branchId)
+      .order("order_number", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    
+    const startNumber = maxOrder?.order_number ?? 0;
+    
+    const { data: newCounter, error: createCounterError } = await supabase
+      .from("branch_order_counters")
+      .insert({
+        branch_id: branchId,
+        current_order_number: startNumber,
+      })
+      .select("branch_id, branch:branches(name), current_order_number")
+      .maybeSingle();
+    
+    if (!createCounterError && newCounter) {
+      counterData = newCounter;
+    }
+  }
+
+  const errors: BranchSectionErrors = {
     employees: !!employeesResult.error,
     services: !!servicesResult.error,
     expenses: !!expensesResult.error,
@@ -124,6 +159,7 @@ export default async function BranchDetailPage({
     punches: !!punchesResult.error,
     orders: !!ordersResult.error,
     counter: !!counterResult.error,
+    cash: !!cashResult.error,
     permissions: !!isSuperResult.error,
   };
 
@@ -137,10 +173,11 @@ export default async function BranchDetailPage({
     punches: punchesResult,
     orders: ordersResult,
     counter: counterResult,
+    cash: cashResult,
     permissions: isSuperResult,
-  }) as [keyof typeof errors, { error: unknown }][]) {
+  })) {
     if (result.error) {
-      console.error(`[branch-detail] ${key} query failed for ${branchId}`, result.error);
+      console.error(`[branch-detail] ${String(key)} query failed for ${branchId}`, result.error);
     }
   }
 
@@ -162,7 +199,8 @@ export default async function BranchDetailPage({
       todayAttendance={todayAttendance}
       yesterdayAttendance={yesterdayAttendance}
       punches={punchesResult.data ?? []}
-      counter={(counterResult.data ?? null) as CounterRow | null}
+      counter={(counterData ?? null) as CounterRow | null}
+      cash={(cashResult.data ?? null) as CashRow | null}
       canAdjustCash={isSuperResult.data === true}
       accountHasUser={(accessResult.data?.length ?? 0) > 0}
       errors={errors}

@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 
 import { getProfileByUserId } from "@/lib/auth/guard";
-import { canAccessDashboard } from "@/lib/auth/roles";
+import { canOperate } from "@/lib/auth/roles";
 import { getDict } from "@/lib/i18n/get-dictionary";
 import { createClient } from "@/lib/supabase/server";
 import { createServiceClient } from "@/lib/supabase/service";
@@ -37,7 +37,7 @@ async function checkAdmin(): Promise<
   if (!user) return { ok: false, error: dict.branchDetail.notAuthorized };
 
   const profile = await getProfileByUserId(user.id);
-  if (!profile || !canAccessDashboard(profile.role)) {
+  if (!profile || !canOperate(profile.role)) {
     return { ok: false, error: dict.branchDetail.notAuthorized };
   }
   return { ok: true };
@@ -309,7 +309,7 @@ export async function restoreServiceAction(
   return { ok: true };
 }
 
-// ── Cash adjustments (Super Admin only) ──────────────────────────────────────
+// ── Cash adjustments (Super Admin or branch Admin) ─────────────────────────────────
 
 export async function adjustCashAction(
   input: unknown
@@ -323,11 +323,22 @@ export async function adjustCashAction(
 
   const supabase = await createClient();
   const { data: user } = await supabase.auth.getUser();
-  const { data: isSuper, error: superError } = await supabase.rpc(
-    "is_super_admin"
-  );
-  if (superError || !isSuper || !user.user) {
+  if (!user.user) {
     return { ok: false, error: dict.branchDetail.notAuthorized };
+  }
+
+  // Check if user is super_admin or has access to this branch
+  const { data: isSuper } = await supabase.rpc("is_super_admin");
+  if (!isSuper) {
+    const { data: access } = await supabase
+      .from("branch_user_access")
+      .select("branch_id")
+      .eq("user_id", user.user.id)
+      .eq("branch_id", parsed.data.branch_id)
+      .maybeSingle();
+    if (!access) {
+      return { ok: false, error: dict.branchDetail.notAuthorized };
+    }
   }
 
   const { data: branch } = await supabase
@@ -336,20 +347,30 @@ export async function adjustCashAction(
     .eq("id", parsed.data.branch_id)
     .maybeSingle();
   if (!branch) return { ok: false, error: dict.branchDetail.genericError };
+  const oldBalance = branch.cash_balance;
 
-  // Write through the service-role client: RLS denies inserts on
-  // branch_cash_log to authenticated users even for super admins.
+  // Write through the service-role client
   const service = createServiceClient();
   const delta = parsed.data.subtract
     ? -Math.abs(parsed.data.amount)
     : Math.abs(parsed.data.amount);
-  const newBalance = Number(branch.cash_balance) + delta;
+  const newBalance = oldBalance + delta;
 
-  const { error: updateError } = await service
+  // Update branches table (primary cash balance column)
+  const { error: cashUpdateError } = await service
     .from("branches")
     .update({ cash_balance: newBalance })
     .eq("id", parsed.data.branch_id);
-  if (updateError) return { ok: false, error: dict.branchDetail.genericError };
+  if (cashUpdateError) return { ok: false, error: dict.branchDetail.genericError };
+
+  // Also sync branch_cash table for consistency
+  const { error: cashSyncError } = await (service as any)
+    .from("branch_cash")
+    .update({ balance: newBalance, updated_at: new Date().toISOString() })
+    .eq("branch_id", parsed.data.branch_id);
+  if (cashSyncError) {
+    console.warn("Failed to sync branch_cash:", cashSyncError);
+  }
 
   const { error: logError } = await service.from("branch_cash_log").insert({
     branch_id: parsed.data.branch_id,
@@ -358,11 +379,15 @@ export async function adjustCashAction(
     created_by: user.user.id,
   });
   if (logError) {
-    // Roll the balance back so the audit log always matches reality.
+    // Roll the balance back
     await service
       .from("branches")
-      .update({ cash_balance: branch.cash_balance })
+      .update({ cash_balance: oldBalance })
       .eq("id", parsed.data.branch_id);
+    await (service as any)
+      .from("branch_cash")
+      .update({ balance: oldBalance })
+      .eq("branch_id", parsed.data.branch_id);
     return { ok: false, error: dict.branchDetail.genericError };
   }
 

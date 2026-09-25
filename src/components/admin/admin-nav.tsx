@@ -5,12 +5,18 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 
 import { cn } from "cn";
+import {
+  ROLE,
+  canManageUsers,
+  canOperate,
+  type Role,
+} from "@/lib/auth/roles";
 import type { Dict } from "@/lib/i18n/dictionaries";
 
 const NAV_LINKS = (dict: Dict) => [
   { href: "/admin", label: dict.common.navDashboard, icon: LayoutDashboard },
   { href: "/admin/branches", label: dict.common.navBranches, icon: Building2 },
-  { href: "/admin/admins", label: dict.common.navAdmins, icon: ShieldCheck },
+  { href: "/admin/users", label: dict.common.navUsers, icon: ShieldCheck },
   { href: "/admin/reports", label: dict.common.navReports, icon: BarChart3 },
 ];
 
@@ -24,17 +30,25 @@ function isActive(pathname: string, href: string) {
  *  - Mobile / tablet (< lg): fixed bottom bar with icon buttons.
  * Renders both; each is hidden via breakpoint utilities.
  */
-export function AdminNav({
-  dict,
-  showReports = true,
-}: {
-  dict: Dict;
-  showReports?: boolean;
-}) {
+export function AdminNav({ dict, role }: { dict: Dict; role: Role }) {
   const pathname = usePathname();
-  const links = NAV_LINKS(dict).filter((link) =>
-    link.href === "/admin/reports" ? showReports : true
-  );
+
+  const links = NAV_LINKS(dict).filter((link) => {
+    switch (link.href) {
+      case "/admin/branches":
+        return canOperate(role);
+      case "/admin/users":
+        return canManageUsers(role);
+      case "/admin/reports":
+        return canOperate(role);
+      default:
+        return (
+          role === ROLE.SUPER_ADMIN ||
+          role === ROLE.ADMIN ||
+          role === ROLE.ACCOUNTANT
+        );
+    }
+  });
 
   return (
     <>
@@ -68,7 +82,12 @@ export function AdminNav({
         aria-label="admin"
         className="fixed inset-x-0 bottom-0 z-50 border-t bg-background/95 pb-[env(safe-area-inset-bottom)] backdrop-blur supports-[backdrop-filter]:bg-background/80 lg:hidden"
       >
-        <div className="mx-auto grid max-w-lg grid-cols-4 gap-1 p-2">
+        <div
+          className={cn(
+            "mx-auto grid max-w-lg gap-1 p-2",
+            links.length === 5 ? "grid-cols-5" : "grid-cols-4"
+          )}
+        >
           {links.map(({ href, label, icon: Icon }) => {
             const active = isActive(pathname, href);
             return (

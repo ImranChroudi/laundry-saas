@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import {
   CheckCircle2,
   CircleDollarSign,
@@ -10,6 +11,10 @@ import {
   Receipt,
   Wallet,
   TrendingUp,
+  Loader2,
+  RefreshCw,
+  ChevronLeft,
+  ChevronRight,
 } from "lucide-react";
 import { format } from "date-fns";
 
@@ -33,7 +38,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Skeleton } from "@/components/ui/skeleton";
 import {
   Table,
   TableBody,
@@ -67,10 +71,17 @@ export function ReportsPage({
   const [distribution, setDistribution] = useState<ServiceDistribution[]>([]);
   const [attendance, setAttendance] = useState<AttendanceData[]>([]);
   const [loading, setLoading] = useState(true);
+  const [reload, setReload] = useState(0);
+  const [attendancePage, setAttendancePage] = useState(1);
+  const loadStartedAt = useRef(0);
+
+  /** Keep the loader on screen for a perceivable minimum so a fast local API
+   * doesn't just blink — the admin needs to see that a refresh is happening. */
+  const MIN_LOADER_MS = 400;
 
   useEffect(() => {
     let cancelled = false;
-    setLoading(true);
+    loadStartedAt.current = Date.now();
     const filters = {
       period,
       branchId,
@@ -83,33 +94,59 @@ export function ReportsPage({
       getAttendanceAction(filters),
     ]).then(([statsResult, distributionResult, attendanceResult]) => {
       if (cancelled) return;
+      const resolve = (apply: () => void) => {
+        const elapsed = Date.now() - loadStartedAt.current;
+        const wait = Math.max(0, MIN_LOADER_MS - elapsed);
+        setTimeout(() => {
+          if (cancelled) return;
+          apply();
+        }, wait);
+      };
       if (!statsResult.ok) {
-        toast.error(statsResult.error);
-        setLoading(false);
+        resolve(() => {
+          toast.error(statsResult.error);
+          setLoading(false);
+        });
         return;
       }
       if (!distributionResult.ok || !attendanceResult.ok) {
-        setLoading(false);
+        resolve(() => setLoading(false));
         return;
       }
-      setStats(statsResult.data);
-      setDistribution(distributionResult.data);
-      setAttendance(attendanceResult.data);
-      setLoading(false);
+      resolve(() => {
+        setStats(statsResult.data);
+        setDistribution(distributionResult.data);
+        setAttendance(attendanceResult.data);
+        setLoading(false);
+      });
     });
     return () => {
       cancelled = true;
     };
-  }, [period, branchId, appliedStart, appliedEnd]);
+  }, [period, branchId, appliedStart, appliedEnd, reload]);
 
   function applyCustomRange() {
     if (startDate && endDate && startDate > endDate) {
       toast.error(dict.reports.startAfterEnd);
       return;
     }
-    setAppliedStart(startDate || undefined);
-    setAppliedEnd(endDate || undefined);
+    flushSync(() => {
+      setAppliedStart(startDate || undefined);
+      setAppliedEnd(endDate || undefined);
+      setLoading(true);
+    });
   }
+
+  const ATTENDANCE_PER_PAGE = 5;
+  const attendancePages = Math.max(
+    1,
+    Math.ceil(attendance.length / ATTENDANCE_PER_PAGE)
+  );
+  const attendancePageSafe = Math.min(attendancePage, attendancePages);
+  const attendanceDays = attendance.slice(
+    (attendancePageSafe - 1) * ATTENDANCE_PER_PAGE,
+    attendancePageSafe * ATTENDANCE_PER_PAGE
+  );
 
   const statCards = [
     {
@@ -164,8 +201,28 @@ export function ReportsPage({
       </header>
 
       <Card>
-        <CardHeader>
+        <CardHeader className="flex-row items-center justify-between space-y-0">
           <CardTitle>{dict.reports.filters}</CardTitle>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={loading || !branchId}
+            onClick={() => {
+              flushSync(() => {
+                setLoading(true);
+                setReload((r) => r + 1);
+              });
+            }}
+            title={dict.reports.refresh}
+          >
+            {loading ? (
+              <Loader2 className="size-4 animate-spin" />
+            ) : (
+              <RefreshCw className="size-4" />
+            )}
+            {dict.reports.refresh}
+          </Button>
         </CardHeader>
         <CardContent>
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -173,7 +230,12 @@ export function ReportsPage({
               <label className="text-sm font-medium">{dict.reports.timePeriod}</label>
               <Select
                 value={period}
-                onValueChange={(v) => setPeriod(v as TimePeriod)}
+                onValueChange={(v) => {
+                  flushSync(() => {
+                    setPeriod(v as TimePeriod);
+                    setLoading(true);
+                  });
+                }}
               >
                 <SelectTrigger className="w-full">
                   <SelectValue />
@@ -191,7 +253,15 @@ export function ReportsPage({
 
             <div className="space-y-2">
               <label className="text-sm font-medium">{dict.reports.branch}</label>
-              <Select value={branchId} onValueChange={setBranchId}>
+              <Select
+                value={branchId}
+                onValueChange={(v) => {
+                  flushSync(() => {
+                    setBranchId(v);
+                    setLoading(true);
+                  });
+                }}
+              >
                 <SelectTrigger className="w-full">
                   <SelectValue />
                 </SelectTrigger>
@@ -246,14 +316,9 @@ export function ReportsPage({
           description={dict.reports.noServiceData}
         />
       ) : loading ? (
-        <div className="space-y-6">
-          <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-            {[0, 1, 2, 3].map((i) => (
-              <Skeleton key={i} className="h-28 rounded-xl" />
-            ))}
-          </div>
-          <Skeleton className="h-48 rounded-xl" />
-          <Skeleton className="h-56 rounded-xl" />
+        <div className="flex flex-col items-center justify-center gap-3 rounded-xl border bg-card py-20 text-muted-foreground">
+          <Loader2 className="size-8 animate-spin text-primary" />
+          <p className="text-sm font-medium">{dict.reports.loading}</p>
         </div>
       ) : (
         <>
@@ -344,7 +409,7 @@ export function ReportsPage({
                 />
               ) : (
                 <div className="space-y-5">
-                  {attendance.map((day) => (
+                  {attendanceDays.map((day) => (
                     <div key={day.date}>
                       <p className="mb-2 text-sm font-medium">{day.date}</p>
                       <Table>
@@ -376,6 +441,33 @@ export function ReportsPage({
                 </div>
               )}
             </CardContent>
+            {attendance.length > 0 && attendancePages > 1 ? (
+              <div className="flex items-center justify-between border-t p-4">
+                <p className="text-muted-foreground text-sm">
+                  {dict.reports.pageOf
+                    .replace("{current}", attendancePageSafe.toString())
+                    .replace("{total}", attendancePages.toString())}
+                </p>
+                <div className="flex gap-2">
+                  <Button
+                    variant="outline"
+                    size="icon"
+                    disabled={attendancePageSafe === 1}
+                    onClick={() => setAttendancePage((p) => p - 1)}
+                  >
+                    <ChevronRight />
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="icon"
+                    disabled={attendancePageSafe === attendancePages}
+                    onClick={() => setAttendancePage((p) => p + 1)}
+                  >
+                    <ChevronLeft />
+                  </Button>
+                </div>
+              </div>
+            ) : null}
           </Card>
         </>
       )}

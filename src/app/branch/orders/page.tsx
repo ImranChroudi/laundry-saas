@@ -92,6 +92,8 @@ export default async function OrdersPage() {
       )
     `)
     .eq("branch_id", branchId)
+    .neq("status", "completed")
+    .neq("status", "cancelled")
     .order("created_at", { ascending: false })
     .limit(50);
 

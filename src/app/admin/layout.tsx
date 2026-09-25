@@ -1,7 +1,6 @@
 import { AdminNav } from "@/components/admin/admin-nav";
 import { SignOutButton } from "@/components/auth/sign-out-button";
 import { requireAdmin } from "@/lib/auth/guard";
-import { hasPermission } from "@/lib/auth/roles";
 import { getDict } from "@/lib/i18n/get-dictionary";
 
 export default async function AdminLayout({
@@ -11,12 +10,6 @@ export default async function AdminLayout({
 }) {
   const session = await requireAdmin();
   const dict = await getDict();
-
-  const showReports = hasPermission(
-    session.profile,
-    session.access.permissions,
-    "reports.view"
-  );
 
   return (
     <div className="flex min-h-dvh flex-col">
@@ -33,7 +26,7 @@ export default async function AdminLayout({
         </div>
       </header>
       <div className="flex flex-1">
-        <AdminNav dict={dict} showReports={showReports} />
+        <AdminNav dict={dict} role={session.profile.role} />
         <main className="mx-auto w-full max-w-6xl flex-1 p-4 pb-24 sm:p-6 sm:pb-24 lg:pb-6">
           {children}
         </main>

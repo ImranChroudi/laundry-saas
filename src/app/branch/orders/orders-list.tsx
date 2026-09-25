@@ -9,7 +9,6 @@ import {
   ChevronRight,
   Plus,
   Pencil,
-  Trash2,
   Eye,
   CheckCircle2,
   RefreshCw,
@@ -65,7 +64,6 @@ import {
 } from "@/lib/order-notification";
 
 import {
-  deleteOrderAction,
   markOrderFinishedAction,
   markOrderPaidAction,
   warnCustomerAction,
@@ -165,12 +163,11 @@ export function OrdersList({
   const [customerQuery, setCustomerQuery] = useState("");
   const [orderNumberQuery, setOrderNumberQuery] = useState("");
   const [basketQuery, setBasketQuery] = useState("");
+  const [serialQuery, setSerialQuery] = useState("");
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
   const [oldOnly, setOldOnly] = useState(false);
 
-  const [toDelete, setToDelete] = useState<Order | null>(null);
-  const [deleting, setDeleting] = useState(false);
   const [detailOrder, setDetailOrder] = useState<Order | null>(null);
   const [toWarn, setToWarn] = useState<Order | null>(null);
   const [warning, setWarning] = useState(false);
@@ -185,6 +182,7 @@ export function OrdersList({
     customerQuery.trim() !== "" ||
     orderNumberQuery.trim() !== "" ||
     basketQuery.trim() !== "" ||
+    serialQuery.trim() !== "" ||
     dateFrom !== "" ||
     dateTo !== "" ||
     oldOnly;
@@ -193,6 +191,7 @@ export function OrdersList({
     setCustomerQuery("");
     setOrderNumberQuery("");
     setBasketQuery("");
+    setSerialQuery("");
     setDateFrom("");
     setDateTo("");
     setOldOnly(false);
@@ -203,12 +202,20 @@ export function OrdersList({
     const q = customerQuery.trim().toLowerCase();
     const numQ = orderNumberQuery.trim();
     const basketQ = basketQuery.trim();
+    const serialQ = serialQuery.trim().toLowerCase();
     return orders.filter((order) => {
       if (numQ && !order.order_number.toString().includes(numQ)) return false;
 
       if (basketQ) {
         const hit = (order.order_items ?? []).some((item) =>
           (item.basket_numbers ?? []).some((b) => b.includes(basketQ))
+        );
+        if (!hit) return false;
+      }
+
+      if (serialQ) {
+        const hit = (order.order_items ?? []).some((item) =>
+          item.serial_number != null && item.serial_number.toString().toLowerCase().includes(serialQ)
         );
         if (!hit) return false;
       }
@@ -225,7 +232,7 @@ export function OrdersList({
       if (oldOnly && !order.is_old) return false;
       return true;
     });
-  }, [orders, customerQuery, orderNumberQuery, basketQuery, dateFrom, dateTo, oldOnly]);
+  }, [orders, customerQuery, orderNumberQuery, basketQuery, serialQuery, dateFrom, dateTo, oldOnly]);
 
   const totalPages = Math.max(1, Math.ceil(filteredOrders.length / itemsPerPage));
   const paginatedOrders = useMemo(
@@ -236,24 +243,6 @@ export function OrdersList({
       ),
     [filteredOrders, currentPage]
   );
-
-  const handleDelete = () => {
-    if (!toDelete) return;
-    startTransition(async () => {
-      setDeleting(true);
-      const result = await deleteOrderAction({ id: toDelete.id, branch_id: branchId });
-      setDeleting(false);
-      setToDelete(null);
-
-      if (!result.ok) {
-        toast.error(result.error);
-        return;
-      }
-
-      toast.success(o.deletedSuccess);
-      router.refresh();
-    });
-  };
 
   const handleMarkFinished = () => {
     if (!detailOrder) return;
@@ -416,6 +405,15 @@ export function OrdersList({
                   value={basketQuery}
                   onChange={(e) => {
                     setBasketQuery(e.target.value);
+                    setCurrentPage(1);
+                  }}
+                  className="h-9 w-full sm:w-40"
+                />
+                <Input
+                  placeholder={o.serialFilter}
+                  value={serialQuery}
+                  onChange={(e) => {
+                    setSerialQuery(e.target.value);
                     setCurrentPage(1);
                   }}
                   className="h-9 w-full sm:w-40"
@@ -622,18 +620,6 @@ export function OrdersList({
                             {o.edit}
                           </Link>
                         </Button>
-                        {!order.paid ? (
-                          <Button
-                            variant="success"
-                            size="lg"
-                            className="h-10 px-4"
-                            disabled={payingId === order.id}
-                            onClick={() => handleMarkPaid(order.id)}
-                          >
-                            {payingId === order.id ? <Loader2 className="animate-spin" /> : <Banknote />}
-                            {o.markPaid}
-                          </Button>
-                        ) : null}
                         {phone ? (
                           <Button variant="outline" size="lg" className="h-10 px-4" asChild>
                             <a href={`tel:${phone.replace(/\s+/g, "")}`}>
@@ -704,27 +690,6 @@ export function OrdersList({
           </CardContent>
         </Card>
       )}
-
-      <AlertDialog open={toDelete !== null} onOpenChange={(open) => !open && setToDelete(null)}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>
-              {o.deleteTitle.replace(
-                "{number}",
-                toDelete?.order_number.toString() ?? ""
-              )}
-            </AlertDialogTitle>
-            <AlertDialogDescription>{o.deleteDescription}</AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={deleting}>{o.cancel}</AlertDialogCancel>
-            <AlertDialogAction variant="destructive" disabled={deleting} onClick={handleDelete}>
-              {deleting ? <Loader2 className="animate-spin" /> : null}
-              {o.deleteConfirm}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
 
       <AlertDialog
         open={toWarn !== null}

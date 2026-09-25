@@ -64,32 +64,6 @@ export type Database = {
           },
         ];
       };
-      admin_permissions: {
-        Row: {
-          user_id: string;
-          permissions: Json;
-          updated_at: string;
-        };
-        Insert: {
-          user_id: string;
-          permissions?: Json;
-          updated_at?: string;
-        };
-        Update: {
-          user_id?: string;
-          permissions?: Json;
-          updated_at?: string;
-        };
-        Relationships: [
-          {
-            foreignKeyName: "admin_permissions_user_id_fkey";
-            columns: ["user_id"];
-            isOneToOne: true;
-            referencedRelation: "profiles";
-            referencedColumns: ["id"];
-          },
-        ];
-      };
       login_codes: {
         Row: {
           id: string;
@@ -375,6 +349,37 @@ export type Database = {
           },
         ];
       };
+      branch_cash: {
+        Row: {
+          id: string;
+          branch_id: string;
+          balance: number;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          branch_id: string;
+          balance?: number;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          branch_id?: string;
+          balance?: number;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "branch_cash_branch_id_fkey";
+            columns: ["branch_id"];
+            isOneToOne: false;
+            referencedRelation: "branches";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       branch_cash_log: {
         Row: {
           id: string;
@@ -382,6 +387,7 @@ export type Database = {
           amount: number;
           note: string | null;
           created_by: string | null;
+          order_id: string | null;
           created_at: string;
         };
         Insert: {
@@ -390,6 +396,7 @@ export type Database = {
           amount: number;
           note?: string | null;
           created_by?: string | null;
+          order_id?: string | null;
           created_at?: string;
         };
         Update: {
@@ -595,6 +602,9 @@ export type Database = {
           updated_at: string;
           completed_at: string | null;
           customer_warned_at: string | null;
+          deleted_at: string | null;
+          deleted_by: string | null;
+          is_deleted: boolean;
         };
         Insert: {
           id?: string;
@@ -614,6 +624,8 @@ export type Database = {
           updated_at?: string;
           completed_at?: string | null;
           customer_warned_at?: string | null;
+          deleted_at?: string | null;
+          deleted_by?: string | null;
         };
         Update: {
           id?: string;
@@ -632,6 +644,8 @@ export type Database = {
           updated_at?: string;
           completed_at?: string | null;
           customer_warned_at?: string | null;
+          deleted_at?: string | null;
+          deleted_by?: string | null;
         };
         Relationships: [
           {
@@ -774,13 +788,84 @@ export type Database = {
         Args: { p_branch_id: string };
         Returns: number;
       };
+      create_order_with_cash: {
+        Args: {
+          p_branch_id: string;
+          p_order_number: number;
+          p_customer_id?: string | null;
+          p_employee_id?: string | null;
+          p_status: string;
+          p_paid: boolean;
+          p_payment_method: string;
+          p_delivery: boolean;
+          p_delivery_price: number;
+          p_delivery_address?: string | null;
+          p_subtotal: number;
+          p_total_price: number;
+          p_user_id: string;
+          p_items: Json;
+        };
+        Returns: string;
+      };
+      update_order_with_cash: {
+        Args: {
+          p_order_id: string;
+          p_branch_id: string;
+          p_customer_id?: string | null;
+          p_employee_id?: string | null;
+          p_status: string;
+          p_paid: boolean;
+          p_payment_method: string;
+          p_delivery: boolean;
+          p_delivery_price: number;
+          p_delivery_address?: string | null;
+          p_subtotal: number;
+          p_total_price: number;
+          p_user_id: string;
+          p_items: Json;
+        };
+        Returns: Record<string, never>;
+      };
+      mark_order_paid: {
+        Args: { p_order_id: string; p_user_id: string };
+        Returns: number;
+      };
+      finish_order: {
+        Args: { p_order_id: string; p_user_id: string };
+        Returns: number;
+      };
+      soft_delete_order: {
+        Args: { p_order_id: string; p_user_id: string };
+        Returns: Record<string, never>;
+      };
       increase_order_counter: {
         Args: { p_branch_id: string; p_new_value: number };
         Returns: Json;
       };
+      is_accountant: {
+        Args: Record<PropertyKey, never>;
+        Returns: boolean;
+      };
+      has_financial_access: {
+        Args: { p_branch_id: string };
+        Returns: boolean;
+      };
+      get_branch_finance_summary: {
+        Args: { p_branch_id?: string };
+        Returns: Json;
+      };
+      get_finance_report: {
+        Args: {
+          p_branch_id?: string;
+          p_from?: string;
+          p_to?: string;
+          p_interval?: string;
+        };
+        Returns: Json;
+      };
     };
     Enums: {
-      user_role: "super_admin" | "admin" | "branch_employee";
+      user_role: "super_admin" | "admin" | "accountant" | "branch_employee";
       attendance_punch_type: "in" | "out";
     };
     CompositeTypes: Record<string, never>;

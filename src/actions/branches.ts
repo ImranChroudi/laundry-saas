@@ -3,10 +3,11 @@
 import { revalidatePath } from "next/cache";
 
 import { getProfileByUserId } from "@/lib/auth/guard";
-import { canAccessDashboard } from "@/lib/auth/roles";
+import { canOperate } from "@/lib/auth/roles";
 import { getDict } from "@/lib/i18n/get-dictionary";
 import type { Dict } from "@/lib/i18n/dictionaries";
 import { createClient } from "@/lib/supabase/server";
+import { createServiceClient } from "@/lib/supabase/service";
 import {
   branchIdSchema,
   createBranchSchema,
@@ -34,7 +35,7 @@ async function checkAdmin(): Promise<
   if (!user) return { ok: false, error: dict.branches.notAuthorized };
 
   const profile = await getProfileByUserId(user.id);
-  if (!profile || !canAccessDashboard(profile.role)) {
+  if (!profile || !canOperate(profile.role)) {
     return { ok: false, error: dict.branches.notAuthorized };
   }
   return { ok: true };
@@ -61,15 +62,35 @@ export async function createBranchAction(
   }
 
   const supabase = await createClient();
-  const { error } = await supabase.from("branches").insert({
-    name: parsed.data.name,
-    email: parsed.data.email.toLowerCase(),
-    phone: parsed.data.phone?.trim() ? parsed.data.phone.trim() : null,
-    is_active: true,
-  });
 
-  if (error) {
-    return { ok: false, error: mapInsertError(dict, error.message) };
+  // Insert branch first
+  const { data: branch, error: branchError } = await supabase
+    .from("branches")
+    .insert({
+      name: parsed.data.name,
+      email: parsed.data.email.toLowerCase(),
+      phone: parsed.data.phone?.trim() ? parsed.data.phone.trim() : null,
+      is_active: true,
+    })
+    .select("id")
+    .single();
+
+  if (branchError || !branch) {
+    return { ok: false, error: mapInsertError(dict, branchError?.message ?? dict.branches.genericError) };
+  }
+
+  // Create cash row for the new branch (upsert in case it already exists from seed)
+  const { error: cashError } = await (supabase as any)
+    .from("branch_cash")
+    .upsert({ branch_id: branch.id, balance: 0 }, { onConflict: 'branch_id' })
+    .select("id")
+    .single();
+
+  if (cashError) {
+    console.error("Cash creation error:", cashError);
+    // Rollback branch creation if cash creation fails
+    await supabase.from("branches").delete().eq("id", branch.id);
+    return { ok: false, error: cashError.message ?? dict.branches.genericError };
   }
 
   revalidatePath("/admin/branches");
@@ -146,12 +167,57 @@ export async function softDeleteBranchAction(
   if (!parsed.success) return { ok: false, error: dict.branches.genericError };
 
   const supabase = await createClient();
-  const { error } = await supabase
+
+  // Check if branch has any orders
+  const { data: orders, error: ordersError } = await supabase
+    .from("orders")
+    .select("id")
+    .eq("branch_id", parsed.data.id)
+    .limit(1);
+
+  if (ordersError) return { ok: false, error: dict.branches.genericError };
+
+  // If branch has orders, just soft delete
+  if (orders && orders.length > 0) {
+    const { error } = await supabase
+      .from("branches")
+      .update({ deleted_at: new Date().toISOString(), is_active: false })
+      .eq("id", parsed.data.id);
+
+    if (error) return { ok: false, error: dict.branches.genericError };
+
+    revalidatePath("/admin/branches");
+    return { ok: true };
+  }
+
+  // No orders: hard delete branch and associated user
+  const service = createServiceClient();
+
+  // Get branch user from branch_user_access
+  const { data: branchAccess } = await service
+    .from("branch_user_access")
+    .select("user_id")
+    .eq("branch_id", parsed.data.id)
+    .maybeSingle();
+
+  // Delete branch_user_access
+  await service
+    .from("branch_user_access")
+    .delete()
+    .eq("branch_id", parsed.data.id);
+
+  // Delete branch
+  const { error: branchError } = await service
     .from("branches")
-    .update({ deleted_at: new Date().toISOString(), is_active: false })
+    .delete()
     .eq("id", parsed.data.id);
 
-  if (error) return { ok: false, error: dict.branches.genericError };
+  if (branchError) return { ok: false, error: dict.branches.genericError };
+
+  // Delete associated auth user if exists
+  if (branchAccess?.user_id) {
+    await service.auth.admin.deleteUser(branchAccess.user_id).catch(() => undefined);
+  }
 
   revalidatePath("/admin/branches");
   return { ok: true };

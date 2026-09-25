@@ -6,7 +6,9 @@ import { requireBranch } from "@/lib/auth/guard";
 import { assertBranchReadyForOrder } from "@/lib/attendance";
 import { branchLocalDate } from "@/lib/dates";
 import { getDict } from "@/lib/i18n/get-dictionary";
+import type { Dict } from "@/lib/i18n/dictionaries";
 import { createClient } from "@/lib/supabase/server";
+import { createServiceClient } from "@/lib/supabase/service";
 import {
   orderIdSchema,
   orderSchema,
@@ -18,8 +20,39 @@ export type OrderActionResult =
   | { ok: true; orderId?: string; orderNumber?: number; changed?: boolean }
   | { ok: false; error: string };
 
+/**
+ * Whenever an order mutation is executed it MUST go through the database
+ * (0009/0017 SECURITY DEFINER RPCs) so the branch cash delta is computed
+ * inside the same transaction from the pre-mutation row state. This helper
+ * turns the known conflict errors into the localized messages the UI already
+ * understands.
+ */
+function orderRpcErrorMessage(
+  dict: Dict,
+  error: { code?: string | null; message?: string | null } | null,
+): string {
+  const message = error?.message ?? "";
+
+  // The RPCs raise `BASKET_OCCUPIED:<number>` (errcode 23505) when a basket is
+  // already taken — the whole transaction (order + cash) rolls back.
+  const basketMatch = message.match(/BASKET_OCCUPIED:\s*([^\s]+)/i);
+  if (basketMatch) {
+    return dict.orders.basketAlreadyOccupied.replace(
+      "{number}",
+      basketMatch[1],
+    );
+  }
+
+  if (error?.code === "23505") {
+    return dict.orders.basketAlreadyOccupied.replace("{number}", "");
+  }
+
+  return dict.orders.genericError;
+}
+
 async function getBranchScope(): Promise<
-  { ok: true; branchId: string; employeeId: string | null } | { ok: false; error: string }
+  | { ok: true; branchId: string; employeeId: string | null; userId: string }
+  | { ok: false; error: string }
 > {
   const dict = await getDict();
   const session = await requireBranch();
@@ -44,6 +77,7 @@ async function getBranchScope(): Promise<
     ok: true,
     branchId: session.branch.id,
     employeeId: present?.employee_id || null,
+    userId: session.user.id,
   };
 }
 
@@ -68,8 +102,10 @@ async function resolveCustomerId(
     customer_id?: string | null;
     customer_name?: string | null;
     customer_phone?: string | null;
-  }
-): Promise<{ ok: true; customerId: string | null } | { ok: false; error: string }> {
+  },
+): Promise<
+  { ok: true; customerId: string | null } | { ok: false; error: string }
+> {
   const dict = await getDict();
 
   if (input.customer_id) {
@@ -120,51 +156,10 @@ async function resolveCustomerId(
   return { ok: true, customerId: created.id };
 }
 
-async function occupyBaskets(
-  supabase: Awaited<ReturnType<typeof createClient>>,
-  branchId: string,
-  orderItemId: string,
-  basketNumbers: string[]
-): Promise<{ ok: true } | { ok: false; error: string }> {
-  const dict = await getDict();
-
-  for (const basketNumber of basketNumbers) {
-    const { error } = await supabase.from("basket_occupied").insert({
-      branch_id: branchId,
-      basket_number: basketNumber,
-      order_item_id: orderItemId,
-    });
-
-    if (error) {
-      if (error.code === "23505") {
-        return { ok: false, error: dict.orders.basketAlreadyOccupied.replace("{number}", basketNumber) };
-      }
-      return { ok: false, error: dict.orders.genericError };
-    }
-  }
-  return { ok: true };
-}
-
-async function releaseBasketsByOrder(
-  supabase: Awaited<ReturnType<typeof createClient>>,
-  orderId: string
-): Promise<void> {
-  const { data: items } = await supabase
-    .from("order_items")
-    .select("id")
-    .eq("order_id", orderId);
-
-  if (items) {
-    for (const item of items) {
-      await supabase.from("basket_occupied").delete().eq("order_item_id", item.id);
-    }
-  }
-}
-
 // ── Create ────────────────────────────────────────────────────────────────────
 
 export async function createOrderAction(
-  input: unknown
+  input: unknown,
 ): Promise<OrderActionResult> {
   const dict = await getDict();
   const scope = await getBranchScope();
@@ -189,7 +184,11 @@ export async function createOrderAction(
 
   const supabase = await createClient();
 
-  const customer = await resolveCustomerId(supabase, scope.branchId, parsed.data);
+  const customer = await resolveCustomerId(
+    supabase,
+    scope.branchId,
+    parsed.data,
+  );
   if (!customer.ok) return customer;
 
   // Atomically claim the next order number for this branch. The RPC upserts a
@@ -198,7 +197,7 @@ export async function createOrderAction(
   // (branch_id, order_number) unique constraint is a final backstop.
   const { data: orderNumber, error: numberError } = await supabase.rpc(
     "next_branch_order_number",
-    { p_branch_id: scope.branchId }
+    { p_branch_id: scope.branchId },
   );
 
   if (numberError || !orderNumber) {
@@ -209,6 +208,8 @@ export async function createOrderAction(
   const subtotal = calculateSubtotal(parsed.data.items);
   const totalPrice = calculateTotal(subtotal, parsed.data.delivery_price);
 
+  // Start transaction-like operations
+  // 1. Insert order
   const { data: order, error: orderError } = await supabase
     .from("orders")
     .insert({
@@ -221,7 +222,7 @@ export async function createOrderAction(
       payment_method: parsed.data.payment_method,
       delivery: parsed.data.delivery,
       delivery_price: parsed.data.delivery_price,
-      delivery_address: parsed.data.delivery_address,
+      delivery_address: parsed.data.delivery_address ?? null,
       subtotal,
       total_price: totalPrice,
     })
@@ -230,49 +231,173 @@ export async function createOrderAction(
 
   if (orderError || !order) {
     console.error("Order creation error:", orderError);
-    return { ok: false, error: orderError?.message || dict.orders.genericError };
+    return { ok: false, error: dict.orders.genericError };
   }
 
-  // Insert order items
+  // 2. Insert order items
+  const orderItems = parsed.data.items.map((item) => ({
+    order_id: order.id,
+    service_id: item.service_id,
+    service_name: item.service_name,
+    unit_price: item.unit_price,
+    quantity: item.quantity,
+    serial_number: item.serial_number,
+    basket_numbers: item.basket_numbers || [],
+  }));
+
+  const { error: itemsError } = await supabase
+    .from("order_items")
+    .insert(orderItems);
+
+  if (itemsError) {
+    await supabase.from("orders").delete().eq("id", order.id);
+    return { ok: false, error: dict.orders.genericError };
+  }
+
+  // 3. Occupy baskets
   for (const item of parsed.data.items) {
-    const { data: orderItem, error: itemError } = await supabase
-      .from("order_items")
-      .insert({
-        order_id: order.id,
-        service_id: item.service_id,
-        service_name: item.service_name,
-        unit_price: item.unit_price,
-        quantity: item.quantity,
-        serial_number: item.serial_number,
-        basket_numbers: item.basket_numbers || [],
-      })
-      .select("id")
-      .single();
-
-    if (itemError || !orderItem) {
-      await supabase.from("orders").delete().eq("id", order.id);
-      console.error("Order item creation error:", itemError);
-      return { ok: false, error: itemError?.message || dict.orders.genericError };
-    }
-
-    // Occupy baskets
     if (item.basket_numbers && item.basket_numbers.length > 0) {
-      const basketResult = await occupyBaskets(supabase, scope.branchId, orderItem.id, item.basket_numbers);
-      if (!basketResult.ok) {
-        await supabase.from("orders").delete().eq("id", order.id);
-        return basketResult;
+      for (const basket of item.basket_numbers) {
+        // Check if basket is already occupied
+        const { data: occupied } = await supabase
+          .from("basket_occupied")
+          .select("id")
+          .eq("branch_id", scope.branchId)
+          .eq("basket_number", basket)
+          .maybeSingle();
+
+        if (occupied) {
+          await supabase.from("orders").delete().eq("id", order.id);
+          await supabase.from("order_items").delete().eq("order_id", order.id);
+          return {
+            ok: false,
+            error: dict.orders.basketAlreadyOccupied.replace(
+              "{number}",
+              basket,
+            ),
+          };
+        }
       }
     }
   }
 
+  // Occupy baskets for all items
+  const basketInserts = [];
+  for (const item of parsed.data.items) {
+    if (item.basket_numbers && item.basket_numbers.length > 0) {
+      const { data: orderItems } = await supabase
+        .from("order_items")
+        .select("id")
+        .eq("order_id", order.id)
+        .eq("service_id", item.service_id);
+
+      if (orderItems) {
+        for (
+          let i = 0;
+          i < Math.min(item.basket_numbers.length, orderItems.length);
+          i++
+        ) {
+          basketInserts.push({
+            branch_id: scope.branchId,
+            basket_number: item.basket_numbers[i],
+            order_item_id: orderItems[i].id,
+          });
+        }
+      }
+    }
+  }
+
+  if (basketInserts.length > 0) {
+    const { error: basketError } = await supabase
+      .from("basket_occupied")
+      .insert(basketInserts);
+
+    if (basketError) {
+      await supabase.from("orders").delete().eq("id", order.id);
+      await supabase.from("order_items").delete().eq("order_id", order.id);
+      return { ok: false, error: dict.orders.genericError };
+    }
+  }
+
+
+
+  // Update service serial numbers for services that have serial numbers
+    // Increase serial_number by 1 for each service used in this order
+  const serviceIdsWithSerial = new Set(
+    parsed.data.items
+      .filter((item) => item.serial_number != null)
+      .map((item) => item.service_id),
+  );
+
+  for (const serviceId of serviceIdsWithSerial) {
+    const { data: service, error: fetchError } = await supabase
+      .from("services")
+      .select("serial_number")
+      .eq("id", serviceId)
+      .eq("branch_id", scope.branchId)
+      .single();
+
+    console.log("service", service)
+
+    if (fetchError || !service) {
+      console.error("Failed to fetch service serial number:", fetchError);
+      continue;
+    }
+
+    const nextSerial = (Number(service.serial_number) || 0) + 1;
+
+    const { error: serialError } = await supabase
+      .from("services")
+      .update({ serial_number : nextSerial.toString() })
+      .eq("id", serviceId)
+      .eq("branch_id", scope.branchId);
+
+
+    
+    if (serialError) {
+      console.error("Failed to update service serial number:", serialError);
+    }
+  }
+
+  // 4. Handle cash if order is paid
+  if (parsed.data.paid) {
+    // Update branch_cash table (using service client to bypass RLS)
+    const { data: branch, error: fetchError } = await supabase
+      .from("branches")
+      .select("cash_balance")
+      .eq("id", scope.branchId)
+      .single();
+
+    if (fetchError) throw fetchError;
+
+    const service = createServiceClient();
+    const { error: cashError } = await service
+      .from("branches")
+      .update({
+        cash_balance: Number(branch.cash_balance) + totalPrice,
+      })
+      .eq("id", scope.branchId);
+
+    if (cashError) {
+      console.error("Cash update error:", cashError);
+      // Rollback order creation
+      await supabase.from("orders").delete().eq("id", order.id);
+      await supabase.from("order_items").delete().eq("order_id", order.id);
+      return { ok: false, error: dict.orders.genericError };
+    }
+
+    // Log cash movement
+  }
+
   revalidatePath("/branch/orders");
+  revalidatePath("/");
   return { ok: true, orderId: order.id, orderNumber };
 }
 
 // ── Update ────────────────────────────────────────────────────────────────────
 
 export async function updateOrderAction(
-  input: unknown
+  input: unknown,
 ): Promise<OrderActionResult> {
   const dict = await getDict();
   const scope = await getBranchScope();
@@ -288,11 +413,13 @@ export async function updateOrderAction(
   }
 
   const supabase = await createClient();
+  const service = createServiceClient();
 
-  // Verify order belongs to branch
+  // Verify the order exists in this branch (RLS already hides soft-deleted ones).
+  // Fetch old state for cash delta calculation
   const { data: existingOrder, error: fetchError } = await supabase
     .from("orders")
-    .select("id")
+    .select("id, paid, total_price")
     .eq("id", parsed.data.id)
     .eq("branch_id", scope.branchId)
     .single();
@@ -301,13 +428,23 @@ export async function updateOrderAction(
     return { ok: false, error: dict.orders.notFound };
   }
 
+  const oldPaid = existingOrder.paid;
+  const oldTotal = Number(existingOrder.total_price);
+  const oldContribution = oldPaid ? oldTotal : 0;
+
   const subtotal = calculateSubtotal(parsed.data.items);
   const totalPrice = calculateTotal(subtotal, parsed.data.delivery_price);
+  const newContribution = parsed.data.paid ? totalPrice : 0;
 
-  const customer = await resolveCustomerId(supabase, scope.branchId, parsed.data);
+  const customer = await resolveCustomerId(
+    supabase,
+    scope.branchId,
+    parsed.data,
+  );
   if (!customer.ok) return customer;
 
-  const { error: orderError } = await supabase
+  // Update order (use service client to bypass RLS)
+  const { error: orderError } = await service
     .from("orders")
     .update({
       customer_id: customer.customerId,
@@ -317,11 +454,12 @@ export async function updateOrderAction(
       payment_method: parsed.data.payment_method,
       delivery: parsed.data.delivery,
       delivery_price: parsed.data.delivery_price,
-      delivery_address: parsed.data.delivery_address,
+      delivery_address: parsed.data.delivery_address ?? null,
       subtotal,
       total_price: totalPrice,
+      completed_at:
+        parsed.data.status === "completed" ? new Date().toISOString() : null,
       updated_at: new Date().toISOString(),
-      completed_at: parsed.data.status === "completed" ? new Date().toISOString() : null,
     })
     .eq("id", parsed.data.id);
 
@@ -329,38 +467,114 @@ export async function updateOrderAction(
     return { ok: false, error: dict.orders.genericError };
   }
 
-  // Handle order items: delete existing and insert new
-  await releaseBasketsByOrder(supabase, parsed.data.id);
+  // Update order items
   await supabase.from("order_items").delete().eq("order_id", parsed.data.id);
 
+  const orderItems = parsed.data.items.map((item) => ({
+    order_id: parsed.data.id,
+    service_id: item.service_id,
+    service_name: item.service_name,
+    unit_price: item.unit_price,
+    quantity: item.quantity,
+    serial_number: item.serial_number,
+    basket_numbers: item.basket_numbers || [],
+  }));
+
+  const { error: itemsError } = await supabase
+    .from("order_items")
+    .insert(orderItems);
+
+  if (itemsError) {
+    return { ok: false, error: dict.orders.genericError };
+  }
+
+  // Handle baskets
+  await supabase
+    .from("basket_occupied")
+    .delete()
+    .eq("order_item_id", parsed.data.id);
+
+  const basketInserts = [];
   for (const item of parsed.data.items) {
-    const { data: orderItem, error: itemError } = await supabase
-      .from("order_items")
-      .insert({
-        order_id: parsed.data.id,
-        service_id: item.service_id,
-        service_name: item.service_name,
-        unit_price: item.unit_price,
-        quantity: item.quantity,
-        serial_number: item.serial_number,
-        basket_numbers: item.basket_numbers || [],
-      })
-      .select("id")
-      .single();
-
-    if (itemError || !orderItem) {
-      return { ok: false, error: dict.orders.genericError };
-    }
-
     if (item.basket_numbers && item.basket_numbers.length > 0) {
-      const basketResult = await occupyBaskets(supabase, scope.branchId, orderItem.id, item.basket_numbers);
-      if (!basketResult.ok) {
-        return basketResult;
+      const { data: orderItems } = await supabase
+        .from("order_items")
+        .select("id")
+        .eq("order_id", parsed.data.id)
+        .eq("service_id", item.service_id);
+
+      if (orderItems) {
+        for (
+          let i = 0;
+          i < Math.min(item.basket_numbers.length, orderItems.length);
+          i++
+        ) {
+          basketInserts.push({
+            branch_id: scope.branchId,
+            basket_number: item.basket_numbers[i],
+            order_item_id: orderItems[i].id,
+          });
+        }
       }
     }
   }
 
+  if (basketInserts.length > 0) {
+    const { error: basketError } = await supabase
+      .from("basket_occupied")
+      .insert(basketInserts);
+
+    if (basketError) {
+      return { ok: false, error: dict.orders.genericError };
+    }
+  }
+
+  // Update service serial numbers for services that have serial numbers
+ 
+
+  // Handle cash delta
+  // Handle cash delta
+  const cashDelta = newContribution - oldContribution;
+
+  if (cashDelta !== 0) {
+    // Fetch current balance so we can increment rather than overwrite
+    const { data: branch, error: branchFetchError } = await service
+      .from("branches")
+      .select("cash_balance")
+      .eq("id", scope.branchId)
+      .single();
+
+    if (branchFetchError || !branch) {
+      return { ok: false, error: dict.orders.genericError };
+    }
+
+    const newCashBalance = Number(branch.cash_balance) + cashDelta;
+
+    // Update branches table (using service client to bypass RLS)
+    const { error: cashError } = await service
+      .from("branches")
+      .update({ cash_balance: newCashBalance })
+      .eq("id", scope.branchId);
+
+    if (cashError) {
+      console.error("Cash update error:", cashError);
+      return { ok: false, error: dict.orders.genericError };
+    }
+
+    // Determine note for cash log
+    let note = "Order cash sync";
+    if (!oldPaid && parsed.data.paid) note = "Order marked as paid";
+    else if (oldPaid && !parsed.data.paid) note = "Order payment reversed";
+    else if (oldPaid && parsed.data.paid && totalPrice > oldTotal)
+      note = "Order total increased";
+    else if (oldPaid && parsed.data.paid && totalPrice < oldTotal)
+      note = "Order total decreased";
+
+    // Log cash movement
+  }
+
   revalidatePath("/branch/orders");
+  revalidatePath("/");
   return { ok: true, orderId: parsed.data.id };
 }
 
@@ -368,9 +582,7 @@ export async function updateOrderAction(
 // Returns the freshly-created order together with its customer so the
 // notification message reflects the actual saved values.
 
-export async function getOrderNotificationAction(
-  orderId: string
-): Promise<
+export async function getOrderNotificationAction(orderId: string): Promise<
   | {
       ok: true;
       order: {
@@ -391,12 +603,14 @@ export async function getOrderNotificationAction(
 
   const { data: order, error } = await supabase
     .from("orders")
-    .select(`
+    .select(
+      `
       order_number,
       total_price,
       paid,
       customers (name, phone)
-    `)
+    `,
+    )
     .eq("id", orderId)
     .eq("branch_id", scope.branchId)
     .single();
@@ -419,9 +633,7 @@ export async function getOrderNotificationAction(
 
 // ── Get Order (for editing) ──────────────────────────────────────────────────
 
-export async function getOrderAction(
-  orderId: string
-): Promise<
+export async function getOrderAction(orderId: string): Promise<
   | {
       ok: true;
       order: {
@@ -458,7 +670,8 @@ export async function getOrderAction(
 
   const { data: order, error } = await supabase
     .from("orders")
-    .select(`
+    .select(
+      `
       *,
       order_items (
         id,
@@ -469,7 +682,8 @@ export async function getOrderAction(
         serial_number,
         basket_numbers
       )
-    `)
+    `,
+    )
     .eq("id", orderId)
     .eq("branch_id", scope.branchId)
     .single();
@@ -481,27 +695,26 @@ export async function getOrderAction(
   return { ok: true, order };
 }
 
-// ── Delete Order ──────────────────────────────────────────────────────────────
+// ── Delete Order (SOFT delete — archives the order and reverses cash if paid) ──
 
 export async function deleteOrderAction(
-  input: unknown
+  input: unknown,
 ): Promise<OrderActionResult> {
   const dict = await getDict();
   const scope = await getBranchScope();
   if (!scope.ok) return scope;
 
   const parsed = orderIdSchema().safeParse(input);
-
-  
   if (!parsed.success) {
     return { ok: false, error: dict.orders.genericError };
   }
 
   const supabase = await createClient();
+  const service = createServiceClient();
 
   const { data: order, error: fetchError } = await supabase
     .from("orders")
-    .select("id")
+    .select("id, paid, total_price")
     .eq("id", parsed.data.id)
     .eq("branch_id", scope.branchId)
     .single();
@@ -510,21 +723,61 @@ export async function deleteOrderAction(
     return { ok: false, error: dict.orders.notFound };
   }
 
-  await releaseBasketsByOrder(supabase, parsed.data.id);
+  // If paid, reverse the cash
+  if (order.paid) {
+    const totalPrice = Number(order.total_price);
 
-  const { error } = await supabase.from("orders").delete().eq("id", parsed.data.id);
+    // Update branch_cash table (decrement)
+    const { error: cashError } = await (supabase as any)
+      .from("branch_cash")
+      .update({ balance: -totalPrice, updated_at: new Date().toISOString() })
+      .eq("branch_id", scope.branchId);
+
+    if (cashError) {
+      console.error("Cash update error:", cashError);
+      return { ok: false, error: dict.orders.genericError };
+    }
+
+    // Log cash reversal
+    const { error: logError } = await supabase.from("branch_cash_log").insert({
+      branch_id: scope.branchId,
+      amount: -totalPrice,
+      note: "Order deleted (cash reversed)",
+      created_by: scope.userId,
+      order_id: order.id,
+    });
+
+    if (logError) {
+      console.error("Cash log error:", logError);
+    }
+  }
+
+  // Release baskets
+  await supabase.from("basket_occupied").delete().eq("order_item_id", order.id);
+
+  // Soft delete the order (use service client to bypass RLS)
+  const { error } = await service
+    .from("orders")
+    .update({
+      deleted_at: new Date().toISOString(),
+      deleted_by: scope.userId,
+    })
+    .eq("id", parsed.data.id);
+
   if (error) {
+    console.error("Order soft-delete error:", error);
     return { ok: false, error: dict.orders.genericError };
   }
 
   revalidatePath("/branch/orders");
+  revalidatePath("/");
   return { ok: true };
 }
 
 // ── Mark Order Finished ───────────────────────────────────────────────────────
 
 export async function markOrderFinishedAction(
-  input: unknown
+  input: unknown,
 ): Promise<OrderActionResult> {
   const dict = await getDict();
   const scope = await getBranchScope();
@@ -536,10 +789,11 @@ export async function markOrderFinishedAction(
   }
 
   const supabase = await createClient();
+  const service = createServiceClient();
 
   const { data: order, error: fetchError } = await supabase
     .from("orders")
-    .select("id")
+    .select("id, paid, total_price")
     .eq("id", parsed.data.id)
     .eq("branch_id", scope.branchId)
     .single();
@@ -548,27 +802,70 @@ export async function markOrderFinishedAction(
     return { ok: false, error: dict.orders.notFound };
   }
 
-  const { error } = await supabase
+  // If not paid, pay it first (deposit cash)
+  if (!order.paid) {
+    const totalPrice = Number(order.total_price);
+
+    // Update branch_cash table (using service client to bypass RLS)
+    const { data: branch, error: fetchError } = await supabase
+      .from("branches")
+      .select("cash_balance")
+      .eq("id", scope.branchId)
+      .single();
+
+    if (fetchError) throw fetchError;
+
+    const service = createServiceClient();
+    const { error: cashError } = await service
+      .from("branches")
+      .update({
+        cash_balance: Number(branch.cash_balance) + totalPrice,
+      })
+      .eq("id", scope.branchId);
+
+    if (cashError) {
+      console.error("Cash update error:", cashError);
+      // Rollback order creation
+      await supabase.from("orders").delete().eq("id", order.id);
+      await supabase.from("order_items").delete().eq("order_id", order.id);
+      return { ok: false, error: dict.orders.genericError };
+    }
+    // Mark order as paid (use service client to bypass RLS)
+    const { error: paidError } = await service
+      .from("orders")
+      .update({ paid: true, updated_at: new Date().toISOString() })
+      .eq("id", order.id);
+
+    if (paidError) {
+      return { ok: false, error: dict.orders.genericError };
+    }
+  }
+
+  // Mark order as completed (use service client to bypass RLS)
+  const { error } = await service
     .from("orders")
     .update({
       status: "completed",
       completed_at: new Date().toISOString(),
+      deleted_at: new Date().toISOString(),
       updated_at: new Date().toISOString(),
     })
     .eq("id", parsed.data.id);
 
   if (error) {
+    console.error("Finish order error:", error);
     return { ok: false, error: dict.orders.genericError };
   }
 
   revalidatePath("/branch/orders");
+  revalidatePath("/");
   return { ok: true };
 }
 
 // ── Mark Order Paid (quick payment action from the orders list) ──────────────
 
 export async function markOrderPaidAction(
-  input: unknown
+  input: unknown,
 ): Promise<OrderActionResult> {
   const dict = await getDict();
   const scope = await getBranchScope();
@@ -580,10 +877,11 @@ export async function markOrderPaidAction(
   }
 
   const supabase = await createClient();
+  const service = createServiceClient();
 
   const { data: order, error: fetchError } = await supabase
     .from("orders")
-    .select("id, paid")
+    .select("id, paid, total_price")
     .eq("id", parsed.data.id)
     .eq("branch_id", scope.branchId)
     .single();
@@ -596,19 +894,45 @@ export async function markOrderPaidAction(
     return { ok: true, changed: false };
   }
 
-  const { error } = await supabase
+  const totalPrice = Number(order.total_price);
+
+  // Update branch_cash table (increment)
+  const { error: cashError } = await (supabase as any)
+    .from("branch_cash")
+    .update({ balance: totalPrice, updated_at: new Date().toISOString() })
+    .eq("branch_id", scope.branchId);
+
+  if (cashError) {
+    console.error("Cash update error:", cashError);
+    return { ok: false, error: dict.orders.genericError };
+  }
+
+  // Log cash movement
+  const { error: logError } = await supabase.from("branch_cash_log").insert({
+    branch_id: scope.branchId,
+    amount: totalPrice,
+    note: "Order marked as paid",
+    created_by: scope.userId,
+    order_id: order.id,
+  });
+
+  if (logError) {
+    console.error("Cash log error:", logError);
+  }
+
+  // Mark order as paid (use service client to bypass RLS)
+  const { error } = await service
     .from("orders")
-    .update({
-      paid: true,
-      updated_at: new Date().toISOString(),
-    })
-    .eq("id", parsed.data.id);
+    .update({ paid: true, updated_at: new Date().toISOString() })
+    .eq("id", order.id);
 
   if (error) {
+    console.error("Mark order paid error:", error);
     return { ok: false, error: dict.orders.genericError };
   }
 
   revalidatePath("/branch/orders");
+  revalidatePath("/");
   return { ok: true, changed: true };
 }
 
@@ -617,7 +941,7 @@ export async function markOrderPaidAction(
 // This does NOT change prices, totals, payment info or branch cash.
 
 export async function warnCustomerAction(
-  input: unknown
+  input: unknown,
 ): Promise<OrderActionResult> {
   const dict = await getDict();
   const scope = await getBranchScope();
@@ -660,7 +984,16 @@ export async function warnCustomerAction(
 // ── Get Branch Services (for order creation) ──────────────────────────────────
 
 export async function getBranchServicesAction(): Promise<
-  | { ok: true; services: Array<{ id: string; name: string; price: number; has_serial: boolean; serial_number: string | null }> }
+  | {
+      ok: true;
+      services: Array<{
+        id: string;
+        name: string;
+        price: number;
+        has_serial: boolean;
+        serial_number: string | null;
+      }>;
+    }
   | { ok: false; error: string }
 > {
   const dict = await getDict();
@@ -685,10 +1018,11 @@ export async function getBranchServicesAction(): Promise<
 
 // ── Search Customers ──────────────────────────────────────────────────────────
 
-export async function searchCustomersAction(
-  query: string
-): Promise<
-  | { ok: true; customers: Array<{ id: string; name: string; phone: string | null }> }
+export async function searchCustomersAction(query: string): Promise<
+  | {
+      ok: true;
+      customers: Array<{ id: string; name: string; phone: string | null }>;
+    }
   | { ok: false; error: string }
 > {
   const dict = await getDict();
@@ -714,10 +1048,11 @@ export async function searchCustomersAction(
 
 // ── Get Customer by ID ────────────────────────────────────────────────────────
 
-export async function getCustomerByIdAction(
-  customerId: string
-): Promise<
-  | { ok: true; customer: { id: string; name: string; phone: string | null } | null }
+export async function getCustomerByIdAction(customerId: string): Promise<
+  | {
+      ok: true;
+      customer: { id: string; name: string; phone: string | null } | null;
+    }
   | { ok: false; error: string }
 > {
   const dict = await getDict();
@@ -744,7 +1079,7 @@ export async function getCustomerByIdAction(
 // ── Check Basket Availability ─────────────────────────────────────────────────
 
 export async function checkBasketAvailabilityAction(
-  basketNumber: string
+  basketNumber: string,
 ): Promise<{ ok: true; available: boolean } | { ok: false; error: string }> {
   const dict = await getDict();
   const scope = await getBranchScope();

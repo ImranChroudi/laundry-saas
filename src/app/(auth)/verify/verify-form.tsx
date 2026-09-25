@@ -3,10 +3,9 @@
 import { useEffect, useState, useTransition } from "react";
 import { Loader2 } from "lucide-react";
 import { zodResolver } from "@hookform/resolvers/zod";
-import Link from "next/link";
 import { useForm } from "react-hook-form";
 
-import { resendAction, verifyAction } from "@/actions/auth";
+import { resendAction, signOutAction, verifyAction } from "@/actions/auth";
 import { Button } from "@/components/ui/button";
 import {
   Form,
@@ -24,6 +23,7 @@ const COOLDOWN_S = 60;
 
 export function VerifyForm({ dict }: { dict: Dict }) {
   const [pending, startTransition] = useTransition();
+  const [backPending, startBack] = useTransition();
   const [resendPending, startResend] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const [resent, setResent] = useState(false);
@@ -117,12 +117,20 @@ export function VerifyForm({ dict }: { dict: Dict }) {
               ? `${dict.verify.resendIn} ${countdown}s`
               : dict.verify.resend}
           </Button>
-          <Link
-            href="/login"
+          {/* The caller still has a pending 2FA session: a plain link to
+              /login would bounce straight back here (redirectIfAuthenticated
+              sends "pending" users to /verify). Sign out first. */}
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
             className="text-muted-foreground hover:text-foreground hover:underline"
+            disabled={backPending}
+            onClick={() => startBack(() => signOutAction())}
           >
+            {backPending ? <Loader2 className="animate-spin" /> : null}
             {dict.verify.backToLogin}
-          </Link>
+          </Button>
         </div>
       </form>
     </Form>

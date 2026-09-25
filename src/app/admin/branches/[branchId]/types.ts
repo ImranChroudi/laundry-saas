@@ -5,11 +5,16 @@ export type DetailBranch = {
   phone: string | null;
   is_active: boolean;
   is_deleted: boolean;
-  cash_balance: number;
   created_at: string;
   updated_at: string;
+  cash_balance: number;
   last_login: string | null;
   last_logout: string | null;
+};
+
+export type CashRow = {
+  branch_id: string;
+  balance: number;
 };
 
 export type RecentOrderRow = {

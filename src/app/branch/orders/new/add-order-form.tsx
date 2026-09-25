@@ -68,8 +68,10 @@ import {
 } from "@/lib/order-notification";
 
 // Phone validation helper
-function isValidMoroccanPhone(phone: string): boolean {
-  return normalizeMoroccanPhone(phone) !== null;
+function isValidPhone(phone: string): boolean {
+  // Only numbers, at least 10 digits
+  const digits = phone.replace(/\D/g, "");
+  return digits.length >= 10;
 }
 
 type Service = {
@@ -400,7 +402,7 @@ export function AddOrderForm({
       }
       if (!customerPhone.trim()) {
         errors.customerPhone = o.validation.customerPhoneRequired;
-      } else if (!isValidMoroccanPhone(customerPhone.trim())) {
+      } else if (!isValidPhone(customerPhone.trim())) {
         errors.customerPhone = o.validation.customerPhoneInvalid;
       }
     }
@@ -653,7 +655,7 @@ export function AddOrderForm({
                     handleCustomerSearch("phone", customerName, value);
                     setCustomerPhone(value);
                     // Real-time validation
-                    if (value.trim() && !isValidMoroccanPhone(value.trim())) {
+                    if (value.trim() && !isValidPhone(value.trim())) {
                       setValidationErrors((prev) => ({
                         ...prev,
                         customerPhone: o.validation.customerPhoneInvalid,
@@ -670,11 +672,8 @@ export function AddOrderForm({
                   }}
                   placeholder={o.customerPhonePlaceholder}
                   disabled={!!selectedCustomerId}
-                  autoComplete="off"
                   dir="ltr"
                   className="text-start"
-                  inputMode="tel"
-                  pattern="[\\d+]*"
                 />
                 {validationErrors.customerPhone && (
                   <p className="text-destructive text-sm">{validationErrors.customerPhone}</p>
@@ -927,29 +926,29 @@ export function AddOrderForm({
                 {o.services} ({orderItems.length})
               </CardTitle>
             </CardHeader>
-            <CardContent>
-              <ScrollArea className="max-h-64 overflow-x-auto">
-                <Table className="min-w-[640px]">
+            <CardContent className="overflow-x-auto">
+              <div className="min-w-[700px]">
+                <Table className="w-full">
                   <TableHeader>
                     <TableRow>
-                      <TableHead>{o.orderTable.quantity}</TableHead>
-                      <TableHead>{o.orderTable.serial}</TableHead>
-                      <TableHead>{o.orderTable.baskets}</TableHead>
-                      <TableHead>{o.orderTable.price}</TableHead>
-                      <TableHead>{o.orderTable.service}</TableHead>
-                      <TableHead>{o.orderTable.actions}</TableHead>
+                      <TableHead className="whitespace-nowrap">{o.orderTable.quantity}</TableHead>
+                      <TableHead className="whitespace-nowrap">{o.orderTable.serial}</TableHead>
+                      <TableHead className="whitespace-nowrap">{o.orderTable.baskets}</TableHead>
+                      <TableHead className="whitespace-nowrap">{o.orderTable.price}</TableHead>
+                      <TableHead className="whitespace-nowrap">{o.orderTable.service}</TableHead>
+                      <TableHead className="whitespace-nowrap">{o.orderTable.actions}</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {orderItems.map((item, index) => (
                       <TableRow key={index}>
-                        <TableCell>{item.quantity}x</TableCell>
-                        <TableCell>{item.serial_number || "-"}</TableCell>
-                        <TableCell>
+                        <TableCell className="whitespace-nowrap">{item.quantity}x</TableCell>
+                        <TableCell className="whitespace-nowrap">{item.serial_number || "-"}</TableCell>
+                        <TableCell className="whitespace-nowrap">
                           {(item.basket_numbers?.length || 0) > 0 ? (
-                            <span className="flex flex-wrap gap-1">
+                            <span className="flex gap-1 flex-nowrap">
                               {(item.basket_numbers || []).map((b, i) => (
-                                <Badge key={i} variant="outline" className="text-xs">
+                                <Badge key={i} variant="outline" className="text-xs whitespace-nowrap">
                                   {b}
                                 </Badge>
                               ))}
@@ -961,7 +960,7 @@ export function AddOrderForm({
                         <TableCell className="whitespace-nowrap">
                           {formatMoney(dict, item.unit_price * item.quantity)} {o.currency}
                         </TableCell>
-                        <TableCell className="font-medium">{item.service_name}</TableCell>
+                        <TableCell className="whitespace-nowrap font-medium">{item.service_name}</TableCell>
                         <TableCell>
                           <Button
                             type="button"
@@ -977,7 +976,7 @@ export function AddOrderForm({
                     ))}
                   </TableBody>
                 </Table>
-              </ScrollArea>
+              </div>
             </CardContent>
           </Card>
         )}
@@ -1174,7 +1173,7 @@ export function AddOrderForm({
             <Button
               variant="outline"
               size="lg"
-              className="flex-1"
+              className="flex-1 py-2"
               onClick={() => sendNotify("whatsapp")}
             >
               <MessageCircle className="size-5 text-[#25D366]" />
@@ -1183,7 +1182,7 @@ export function AddOrderForm({
             <Button
               variant="outline"
               size="lg"
-              className="flex-1"
+              className="flex-1 py-2"
               onClick={() => sendNotify("sms")}
             >
               <Smartphone className="size-5 text-primary" />
