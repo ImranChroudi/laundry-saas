@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 
+import { requireBranch } from "@/lib/auth/guard";
 import { getDict } from "@/lib/i18n/get-dictionary";
 import { createClient } from "@/lib/supabase/server";
 import { checkInOutSchema } from "@/lib/validators/attendance";
@@ -35,9 +36,16 @@ export async function checkInAction(
   input: unknown
 ): Promise<AttendanceResult> {
   const dict = await getDict();
+  const session = await requireBranch();
   const parsed = checkInOutSchema(dict).safeParse(input);
   if (!parsed.success) {
     return { ok: false, error: dict.branchHome.matriculeInvalid };
+  }
+
+  // Only the caller's own (active) branch may be used, blocking cross-branch
+  // check-ins with a foreign branch_id + matricule pair.
+  if (!session.branch || session.branch.id !== parsed.data.branch_id) {
+    return { ok: false, error: dict.branchDetail.notAuthorized };
   }
 
   const employee = await findEmployee(
@@ -75,9 +83,16 @@ export async function checkOutAction(
   input: unknown
 ): Promise<AttendanceResult> {
   const dict = await getDict();
+  const session = await requireBranch();
   const parsed = checkInOutSchema(dict).safeParse(input);
   if (!parsed.success) {
     return { ok: false, error: dict.branchHome.matriculeInvalid };
+  }
+
+  // Only the caller's own branch may be used, blocking cross-branch
+  // check-outs with a foreign branch_id + matricule pair.
+  if (!session.branch || session.branch.id !== parsed.data.branch_id) {
+    return { ok: false, error: dict.branchDetail.notAuthorized };
   }
 
   // Check-out must still be possible if the admin deactivated them mid-shift.

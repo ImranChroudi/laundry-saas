@@ -54,8 +54,8 @@ export function CashPanel({
   const [open, setOpen] = useState(false);
   
 
-  // Use balance from branch_cash table
-  const balance = branch.cash_balance;
+  // Balance comes from branches.cash_balance (single source of truth)
+  const balance = cash?.balance ?? branch.cash_balance;
 
   const dateFmt = useMemo(
     () =>

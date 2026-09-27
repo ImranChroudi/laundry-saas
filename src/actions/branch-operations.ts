@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 
 import { getProfileByUserId } from "@/lib/auth/guard";
 import { canOperate } from "@/lib/auth/roles";
+import { adjustBranchCash } from "@/lib/cash";
 import { getDict } from "@/lib/i18n/get-dictionary";
 import { createClient } from "@/lib/supabase/server";
 import { createServiceClient } from "@/lib/supabase/service";
@@ -173,7 +174,8 @@ export async function updateEmployeeAction(
       salary: parsed.data.salary,
       is_active: parsed.data.is_active,
     })
-    .eq("id", parsed.data.id);
+    .eq("id", parsed.data.id)
+    .eq("branch_id", parsed.data.branch_id);
 
   if (error) return { ok: false, error: dict.branchDetail.genericError };
 
@@ -195,7 +197,8 @@ export async function setEmployeeActiveAction(
   const { error } = await supabase
     .from("employees")
     .update({ is_active: parsed.data.active })
-    .eq("id", parsed.data.id);
+    .eq("id", parsed.data.id)
+    .eq("branch_id", parsed.data.branch_id);
 
   if (error) return { ok: false, error: dict.branchDetail.genericError };
 
@@ -255,7 +258,8 @@ export async function updateServiceAction(
         ? parsed.data.serial_number?.trim() || null
         : null,
     })
-    .eq("id", parsed.data.id);
+    .eq("id", parsed.data.id)
+    .eq("branch_id", parsed.data.branch_id);
 
   if (error) return { ok: false, error: dict.branchDetail.genericError };
 
@@ -341,36 +345,14 @@ export async function adjustCashAction(
     }
   }
 
-  const { data: branch } = await supabase
-    .from("branches")
-    .select("cash_balance")
-    .eq("id", parsed.data.branch_id)
-    .maybeSingle();
-  if (!branch) return { ok: false, error: dict.branchDetail.genericError };
-  const oldBalance = branch.cash_balance;
-
-  // Write through the service-role client
   const service = createServiceClient();
   const delta = parsed.data.subtract
     ? -Math.abs(parsed.data.amount)
     : Math.abs(parsed.data.amount);
-  const newBalance = oldBalance + delta;
 
-  // Update branches table (primary cash balance column)
-  const { error: cashUpdateError } = await service
-    .from("branches")
-    .update({ cash_balance: newBalance })
-    .eq("id", parsed.data.branch_id);
-  if (cashUpdateError) return { ok: false, error: dict.branchDetail.genericError };
-
-  // Also sync branch_cash table for consistency
-  const { error: cashSyncError } = await (service as any)
-    .from("branch_cash")
-    .update({ balance: newBalance, updated_at: new Date().toISOString() })
-    .eq("branch_id", parsed.data.branch_id);
-  if (cashSyncError) {
-    console.warn("Failed to sync branch_cash:", cashSyncError);
-  }
+  // Apply the delta atomically to branches.cash_balance (single source of truth)
+  const cash = await adjustBranchCash(service, parsed.data.branch_id, delta);
+  if (!cash.ok) return { ok: false, error: dict.branchDetail.genericError };
 
   const { error: logError } = await service.from("branch_cash_log").insert({
     branch_id: parsed.data.branch_id,
@@ -379,15 +361,8 @@ export async function adjustCashAction(
     created_by: user.user.id,
   });
   if (logError) {
-    // Roll the balance back
-    await service
-      .from("branches")
-      .update({ cash_balance: oldBalance })
-      .eq("id", parsed.data.branch_id);
-    await (service as any)
-      .from("branch_cash")
-      .update({ balance: oldBalance })
-      .eq("branch_id", parsed.data.branch_id);
+    // Compensate the balance so it stays consistent with the missing log entry
+    await adjustBranchCash(service, parsed.data.branch_id, -delta);
     return { ok: false, error: dict.branchDetail.genericError };
   }
 

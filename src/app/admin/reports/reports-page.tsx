@@ -20,10 +20,8 @@ import { format } from "date-fns";
 
 import {
   getAttendanceAction,
-  getServiceDistributionAction,
   getStatsAction,
   type AttendanceData,
-  type ServiceDistribution,
   type StatsData,
   type TimePeriod,
 } from "@/actions/reports";
@@ -68,7 +66,6 @@ export function ReportsPage({
   const [appliedEnd, setAppliedEnd] = useState<string | undefined>();
 
   const [stats, setStats] = useState<StatsData | null>(null);
-  const [distribution, setDistribution] = useState<ServiceDistribution[]>([]);
   const [attendance, setAttendance] = useState<AttendanceData[]>([]);
   const [loading, setLoading] = useState(true);
   const [reload, setReload] = useState(0);
@@ -90,9 +87,8 @@ export function ReportsPage({
     };
     Promise.all([
       getStatsAction(filters),
-      getServiceDistributionAction(filters),
       getAttendanceAction(filters),
-    ]).then(([statsResult, distributionResult, attendanceResult]) => {
+    ]).then(([statsResult, attendanceResult]) => {
       if (cancelled) return;
       const resolve = (apply: () => void) => {
         const elapsed = Date.now() - loadStartedAt.current;
@@ -109,13 +105,12 @@ export function ReportsPage({
         });
         return;
       }
-      if (!distributionResult.ok || !attendanceResult.ok) {
+      if (!attendanceResult.ok) {
         resolve(() => setLoading(false));
         return;
       }
       resolve(() => {
         setStats(statsResult.data);
-        setDistribution(distributionResult.data);
         setAttendance(attendanceResult.data);
         setLoading(false);
       });
@@ -158,6 +153,11 @@ export function ReportsPage({
       label: dict.reports.completedOrders,
       value: stats?.completedOrders ?? 0,
       icon: CheckCircle2,
+    },
+    {
+      label: dict.reports.incompleteOrders,
+      value: stats?.incompleteOrders ?? 0,
+      icon: Clock4,
     },
     {
       label: dict.reports.totalIncome,
@@ -341,60 +341,8 @@ export function ReportsPage({
                   </Card>
                 ))}
               </div>
-            </section>
-          ) : null}
-
-          <Card>
-            <CardHeader>
-              <CardTitle>{dict.reports.serviceDistribution}</CardTitle>
-            </CardHeader>
-            <CardContent>
-              {distribution.length === 0 ? (
-                <EmptyState
-                  icon={BarChart3}
-                  title={dict.reports.noServiceData}
-                  description={dict.reports.noServiceData}
-                />
-              ) : (
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>{dict.reports.serviceName}</TableHead>
-                      <TableHead className="w-28 text-end">
-                        {dict.reports.orderCount}
-                      </TableHead>
-                      <TableHead className="w-1/2">
-                        {dict.reports.percentage}
-                      </TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {distribution.map((row) => (
-                      <TableRow key={row.service_id}>
-                        <TableCell className="font-medium">{row.service_name}</TableCell>
-                        <TableCell className="text-end tabular-nums">
-                          {row.order_count}
-                        </TableCell>
-                        <TableCell>
-                          <div className="flex items-center gap-2">
-                            <div className="h-2 w-full overflow-hidden rounded-full bg-muted">
-                              <div
-                                className="h-full rounded-full bg-primary"
-                                style={{ width: `${row.percentage}%` }}
-                              />
-                            </div>
-                            <span className="w-12 text-end text-sm tabular-nums">
-                              {row.percentage}%
-                            </span>
-                          </div>
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              )}
-            </CardContent>
-          </Card>
+</section>
+            ) : null}
 
           <Card>
             <CardHeader>

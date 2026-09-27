@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 
-import { getProfileByUserId } from "@/lib/auth/guard";
+import { buildAdminAccess, canAccessBranch, getProfileByUserId } from "@/lib/auth/guard";
 import { canOperate } from "@/lib/auth/roles";
 import { getDict } from "@/lib/i18n/get-dictionary";
 import type { Dict } from "@/lib/i18n/dictionaries";
@@ -47,6 +47,34 @@ function mapInsertError(dict: Dict, message: string): string {
   return dict.branches.genericError;
 }
 
+/**
+ * Re-auth + role check + branch-scope guard, preventing a limited admin from
+ * editing/activating/deleting/restoring a branch outside their granted scope
+ * (super_admin is global). The RLS policies protect the rows too, but the
+ * action must never trust the UI or a hand-crafted request.
+ */
+async function requireBranchAccess(
+  branchId: string
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const dict = await getDict();
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return { ok: false, error: dict.branches.notAuthorized };
+
+  const profile = await getProfileByUserId(user.id);
+  if (!profile || !canOperate(profile.role)) {
+    return { ok: false, error: dict.branches.notAuthorized };
+  }
+
+  const access = await buildAdminAccess(profile);
+  if (!canAccessBranch({ user: { id: user.id }, profile, access }, branchId)) {
+    return { ok: false, error: dict.branches.notAuthorized };
+  }
+  return { ok: true };
+}
+
 // ── Create branch ────────────────────────────────────────────────────────────
 
 export async function createBranchAction(
@@ -79,20 +107,6 @@ export async function createBranchAction(
     return { ok: false, error: mapInsertError(dict, branchError?.message ?? dict.branches.genericError) };
   }
 
-  // Create cash row for the new branch (upsert in case it already exists from seed)
-  const { error: cashError } = await (supabase as any)
-    .from("branch_cash")
-    .upsert({ branch_id: branch.id, balance: 0 }, { onConflict: 'branch_id' })
-    .select("id")
-    .single();
-
-  if (cashError) {
-    console.error("Cash creation error:", cashError);
-    // Rollback branch creation if cash creation fails
-    await supabase.from("branches").delete().eq("id", branch.id);
-    return { ok: false, error: cashError.message ?? dict.branches.genericError };
-  }
-
   revalidatePath("/admin/branches");
   return { ok: true };
 }
@@ -110,6 +124,9 @@ export async function updateBranchAction(
   if (!parsed.success) {
     return { ok: false, error: parsed.error.issues[0].message };
   }
+
+  const access = await requireBranchAccess(parsed.data.id);
+  if (!access.ok) return access;
 
   const supabase = await createClient();
   const { error } = await supabase
@@ -142,6 +159,9 @@ export async function setBranchActiveAction(
   const parsed = setBranchActiveSchema().safeParse(input);
   if (!parsed.success) return { ok: false, error: dict.branches.genericError };
 
+  const access = await requireBranchAccess(parsed.data.id);
+  if (!access.ok) return access;
+
   const supabase = await createClient();
   const { error } = await supabase
     .from("branches")
@@ -165,6 +185,9 @@ export async function softDeleteBranchAction(
 
   const parsed = branchIdSchema.safeParse(input);
   if (!parsed.success) return { ok: false, error: dict.branches.genericError };
+
+  const access = await requireBranchAccess(parsed.data.id);
+  if (!access.ok) return access;
 
   const supabase = await createClient();
 
@@ -232,6 +255,9 @@ export async function restoreBranchAction(
 
   const parsed = branchIdSchema.safeParse(input);
   if (!parsed.success) return { ok: false, error: dict.branches.genericError };
+
+  const access = await requireBranchAccess(parsed.data.id);
+  if (!access.ok) return access;
 
   const supabase = await createClient();
   const { error } = await supabase

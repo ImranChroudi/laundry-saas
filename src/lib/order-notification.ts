@@ -59,8 +59,18 @@ export function generateOrderMessage(input: {
   totalAmount: number;
   paid: boolean;
 }): string {
+  const now = new Date();
+  const formattedDate = now.toLocaleDateString("fr-FR", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+
   return [
     `${NOTIFY_BRAND} : Votre commande a été ajoutée avec succès ✅`,
+    `Date : ${formattedDate}`,
     `Numéro de commande : ${input.orderNumber}`,
     `Montant total : ${formatDh(input.totalAmount)} DH`,
     `Payé : ${input.paid ? "oui" : "non"}`,

@@ -271,7 +271,11 @@ export function BranchesBoard({
                   </TableHeader>
                   <TableBody>
                     {visible.map((b) => (
-                      <TableRow key={b.id}>
+                      <TableRow
+                        key={b.id}
+                        className="cursor-pointer"
+                        onClick={() => router.push(`/admin/branches/${b.id}`)}
+                      >
                         <TableCell className="font-medium">
                           <span className="flex items-center gap-2">
                             {b.name}
@@ -306,7 +310,10 @@ export function BranchesBoard({
                             : dict.branches.dash}
                           <span className="text-muted-foreground text-xs ml-1">{dict.orders.currency}</span>
                         </TableCell>
-                        <TableCell className="text-end">
+                        <TableCell
+                          className="text-end"
+                          onClick={(e) => e.stopPropagation()}
+                        >
                           <BranchRowActions
                             dict={dict}
                             branch={b}
@@ -335,7 +342,8 @@ export function BranchesBoard({
                 {visible.map((b) => (
                   <div
                     key={b.id}
-                    className="rounded-lg border p-4 shadow-sm"
+                    onClick={() => router.push(`/admin/branches/${b.id}`)}
+                    className="cursor-pointer rounded-lg border p-4 shadow-sm"
                   >
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2">
@@ -380,7 +388,10 @@ export function BranchesBoard({
                       </div>
                     </dl>
 
-                    <div className="mt-3 flex justify-end">
+                    <div
+                      className="mt-3 flex justify-end"
+                      onClick={(e) => e.stopPropagation()}
+                    >
                       <BranchRowActions
                         dict={dict}
                         branch={b}

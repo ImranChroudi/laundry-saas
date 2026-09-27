@@ -23,6 +23,7 @@ export type ReportFilters = {
 export type StatsData = {
   totalOrders: number;
   completedOrders: number;
+  incompleteOrders: number;
   totalIncome: number;
   totalRevenue: number;
   totalExpenses: number;
@@ -124,6 +125,8 @@ export async function getStatsAction(
 
   const { count: completedOrders } = await ordersQuery.eq("status", "completed");
 
+  const { count: incompleteOrders } = await ordersQuery.in("status", ["pending", "ready"]);
+
   let paidQuery = supabase
     .from("orders")
     .select("total_price")
@@ -135,6 +138,18 @@ export async function getStatsAction(
   const { data: paidOrders } = await paidQuery;
 
   const totalIncome = paidOrders?.reduce((sum, o) => sum + Number(o.total_price), 0) || 0;
+
+  let revenueQuery = supabase
+    .from("orders")
+    .select("total_price")
+    .gte("created_at", `${from}T00:00:00Z`)
+    .lte("created_at", `${to}T23:59:59Z`);
+  if (!target.all) revenueQuery = revenueQuery.eq("branch_id", target.branchId);
+
+  const { data: revenueOrders } = await revenueQuery;
+
+  const totalRevenue =
+    revenueOrders?.reduce((sum, o) => sum + Number(o.total_price), 0) || 0;
 
   let customersQuery = supabase
     .from("customers")
@@ -164,7 +179,6 @@ export async function getStatsAction(
   const { data: employees } = await employeesQuery;
   const totalSalaries = employees?.reduce((sum, e) => sum + Number(e.salary || 0), 0) || 0;
 
-  const totalRevenue = totalIncome;
   const totalProfile = totalIncome - totalExpenses - totalSalaries;
 
   return {
@@ -172,6 +186,7 @@ export async function getStatsAction(
     data: {
       totalOrders: totalOrders || 0,
       completedOrders: completedOrders || 0,
+      incompleteOrders: incompleteOrders || 0,
       totalIncome,
       totalRevenue,
       totalExpenses,

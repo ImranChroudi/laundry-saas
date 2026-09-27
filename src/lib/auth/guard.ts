@@ -99,7 +99,7 @@ export async function requireAdmin(): Promise<AdminUser> {
 }
 
 /** Fetch the admin's granted branch scope for action guards. */
-async function buildAdminAccess(profile: {
+export async function buildAdminAccess(profile: {
   id: string;
   role: Role;
 }): Promise<AdminAccess> {

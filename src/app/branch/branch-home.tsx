@@ -53,7 +53,6 @@ type BranchHomeBranch = {
   email: string;
   phone: string | null;
   cash_balance?: number;
-  branch_cash?: { balance: number }[] | null;
   is_active: boolean;
 } | null;
 

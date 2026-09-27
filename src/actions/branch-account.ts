@@ -76,7 +76,7 @@ export async function createBranchUserAction(
   }
 
   let user: { user: { id: string } | null } | null = null;
-  let createError: any = null;
+  let createError: { message: string } | null = null;
 
   if (userId) {
     // Update existing user

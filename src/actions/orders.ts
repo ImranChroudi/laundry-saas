@@ -4,9 +4,9 @@ import { revalidatePath } from "next/cache";
 
 import { requireBranch } from "@/lib/auth/guard";
 import { assertBranchReadyForOrder } from "@/lib/attendance";
+import { adjustBranchCash } from "@/lib/cash";
 import { branchLocalDate } from "@/lib/dates";
 import { getDict } from "@/lib/i18n/get-dictionary";
-import type { Dict } from "@/lib/i18n/dictionaries";
 import { createClient } from "@/lib/supabase/server";
 import { createServiceClient } from "@/lib/supabase/service";
 import {
@@ -19,36 +19,6 @@ import {
 export type OrderActionResult =
   | { ok: true; orderId?: string; orderNumber?: number; changed?: boolean }
   | { ok: false; error: string };
-
-/**
- * Whenever an order mutation is executed it MUST go through the database
- * (0009/0017 SECURITY DEFINER RPCs) so the branch cash delta is computed
- * inside the same transaction from the pre-mutation row state. This helper
- * turns the known conflict errors into the localized messages the UI already
- * understands.
- */
-function orderRpcErrorMessage(
-  dict: Dict,
-  error: { code?: string | null; message?: string | null } | null,
-): string {
-  const message = error?.message ?? "";
-
-  // The RPCs raise `BASKET_OCCUPIED:<number>` (errcode 23505) when a basket is
-  // already taken — the whole transaction (order + cash) rolls back.
-  const basketMatch = message.match(/BASKET_OCCUPIED:\s*([^\s]+)/i);
-  if (basketMatch) {
-    return dict.orders.basketAlreadyOccupied.replace(
-      "{number}",
-      basketMatch[1],
-    );
-  }
-
-  if (error?.code === "23505") {
-    return dict.orders.basketAlreadyOccupied.replace("{number}", "");
-  }
-
-  return dict.orders.genericError;
-}
 
 async function getBranchScope(): Promise<
   | { ok: true; branchId: string; employeeId: string | null; userId: string }
@@ -337,8 +307,6 @@ export async function createOrderAction(
       .eq("branch_id", scope.branchId)
       .single();
 
-    console.log("service", service)
-
     if (fetchError || !service) {
       console.error("Failed to fetch service serial number:", fetchError);
       continue;
@@ -352,8 +320,6 @@ export async function createOrderAction(
       .eq("id", serviceId)
       .eq("branch_id", scope.branchId);
 
-
-    
     if (serialError) {
       console.error("Failed to update service serial number:", serialError);
     }
@@ -361,32 +327,16 @@ export async function createOrderAction(
 
   // 4. Handle cash if order is paid
   if (parsed.data.paid) {
-    // Update branch_cash table (using service client to bypass RLS)
-    const { data: branch, error: fetchError } = await supabase
-      .from("branches")
-      .select("cash_balance")
-      .eq("id", scope.branchId)
-      .single();
-
-    if (fetchError) throw fetchError;
-
     const service = createServiceClient();
-    const { error: cashError } = await service
-      .from("branches")
-      .update({
-        cash_balance: Number(branch.cash_balance) + totalPrice,
-      })
-      .eq("id", scope.branchId);
-
-    if (cashError) {
-      console.error("Cash update error:", cashError);
+    // Credit the branch's canonical cash balance (optimistic, atomic).
+    const cash = await adjustBranchCash(service, scope.branchId, totalPrice);
+    if (!cash.ok) {
+      console.error("Cash update failed for order", order.id, cash.error);
       // Rollback order creation
       await supabase.from("orders").delete().eq("id", order.id);
       await supabase.from("order_items").delete().eq("order_id", order.id);
       return { ok: false, error: dict.orders.genericError };
     }
-
-    // Log cash movement
   }
 
   revalidatePath("/branch/orders");
@@ -533,31 +483,12 @@ export async function updateOrderAction(
  
 
   // Handle cash delta
-  // Handle cash delta
   const cashDelta = newContribution - oldContribution;
 
   if (cashDelta !== 0) {
-    // Fetch current balance so we can increment rather than overwrite
-    const { data: branch, error: branchFetchError } = await service
-      .from("branches")
-      .select("cash_balance")
-      .eq("id", scope.branchId)
-      .single();
-
-    if (branchFetchError || !branch) {
-      return { ok: false, error: dict.orders.genericError };
-    }
-
-    const newCashBalance = Number(branch.cash_balance) + cashDelta;
-
-    // Update branches table (using service client to bypass RLS)
-    const { error: cashError } = await service
-      .from("branches")
-      .update({ cash_balance: newCashBalance })
-      .eq("id", scope.branchId);
-
-    if (cashError) {
-      console.error("Cash update error:", cashError);
+    const cash = await adjustBranchCash(service, scope.branchId, cashDelta);
+    if (!cash.ok) {
+      console.error("Cash update error:", cash.error);
       return { ok: false, error: dict.orders.genericError };
     }
 
@@ -571,6 +502,19 @@ export async function updateOrderAction(
       note = "Order total decreased";
 
     // Log cash movement
+    const { error: logError } = await supabase
+      .from("branch_cash_log")
+      .insert({
+        branch_id: scope.branchId,
+        amount: cashDelta,
+        note,
+        created_by: scope.userId,
+        order_id: parsed.data.id,
+      });
+
+    if (logError) {
+      console.error("Cash log error:", logError);
+    }
   }
 
   revalidatePath("/branch/orders");
@@ -727,14 +671,8 @@ export async function deleteOrderAction(
   if (order.paid) {
     const totalPrice = Number(order.total_price);
 
-    // Update branch_cash table (decrement)
-    const { error: cashError } = await (supabase as any)
-      .from("branch_cash")
-      .update({ balance: -totalPrice, updated_at: new Date().toISOString() })
-      .eq("branch_id", scope.branchId);
-
-    if (cashError) {
-      console.error("Cash update error:", cashError);
+    const cash = await adjustBranchCash(service, scope.branchId, -totalPrice);
+    if (!cash.ok) {
       return { ok: false, error: dict.orders.genericError };
     }
 
@@ -806,30 +744,12 @@ export async function markOrderFinishedAction(
   if (!order.paid) {
     const totalPrice = Number(order.total_price);
 
-    // Update branch_cash table (using service client to bypass RLS)
-    const { data: branch, error: fetchError } = await supabase
-      .from("branches")
-      .select("cash_balance")
-      .eq("id", scope.branchId)
-      .single();
-
-    if (fetchError) throw fetchError;
-
-    const service = createServiceClient();
-    const { error: cashError } = await service
-      .from("branches")
-      .update({
-        cash_balance: Number(branch.cash_balance) + totalPrice,
-      })
-      .eq("id", scope.branchId);
-
-    if (cashError) {
-      console.error("Cash update error:", cashError);
-      // Rollback order creation
-      await supabase.from("orders").delete().eq("id", order.id);
-      await supabase.from("order_items").delete().eq("order_id", order.id);
+    // Credit the branch's canonical cash balance (optimistic, atomic).
+    const cash = await adjustBranchCash(service, scope.branchId, totalPrice);
+    if (!cash.ok) {
       return { ok: false, error: dict.orders.genericError };
     }
+
     // Mark order as paid (use service client to bypass RLS)
     const { error: paidError } = await service
       .from("orders")
@@ -837,17 +757,21 @@ export async function markOrderFinishedAction(
       .eq("id", order.id);
 
     if (paidError) {
+      // Compensate the credited cash before failing.
+      await adjustBranchCash(service, scope.branchId, -totalPrice);
+      console.error("Mark order paid error:", paidError);
       return { ok: false, error: dict.orders.genericError };
     }
   }
 
-  // Mark order as completed (use service client to bypass RLS)
+  // Mark order as completed only — finishing keeps the order visible in
+  // history and reports. Soft deletion happens only via the explicit delete
+  // action, never on finish.
   const { error } = await service
     .from("orders")
     .update({
       status: "completed",
       completed_at: new Date().toISOString(),
-      deleted_at: new Date().toISOString(),
       updated_at: new Date().toISOString(),
     })
     .eq("id", parsed.data.id);
@@ -896,14 +820,9 @@ export async function markOrderPaidAction(
 
   const totalPrice = Number(order.total_price);
 
-  // Update branch_cash table (increment)
-  const { error: cashError } = await (supabase as any)
-    .from("branch_cash")
-    .update({ balance: totalPrice, updated_at: new Date().toISOString() })
-    .eq("branch_id", scope.branchId);
-
-  if (cashError) {
-    console.error("Cash update error:", cashError);
+  // Credit the branch's canonical cash balance (optimistic, atomic).
+  const cash = await adjustBranchCash(service, scope.branchId, totalPrice);
+  if (!cash.ok) {
     return { ok: false, error: dict.orders.genericError };
   }
 
@@ -927,6 +846,8 @@ export async function markOrderPaidAction(
     .eq("id", order.id);
 
   if (error) {
+    // Compensate the credited cash before failing.
+    await adjustBranchCash(service, scope.branchId, -totalPrice);
     console.error("Mark order paid error:", error);
     return { ok: false, error: dict.orders.genericError };
   }

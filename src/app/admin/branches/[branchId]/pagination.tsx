@@ -2,13 +2,7 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import type { Dict } from "@/lib/i18n/dictionaries";
-
-function replacePlaceholders(template: string, values: Record<string, string>) {
-  return Object.entries(values).reduce(
-    (acc, [key, value]) => acc.replace(`{${key}}`, value),
-    template
-  );
-}
+import { replaceTemplate } from "@/lib/template";
 
 export function PaginationControls({
   dict,
@@ -27,7 +21,7 @@ export function PaginationControls({
   return (
     <div className="flex items-center justify-between pt-4">
       <p className="text-muted-foreground text-sm">
-        {replacePlaceholders(dict.branchDetail.pageOf, {
+        {replaceTemplate(dict.branchDetail.pageOf, {
           current: String(page),
           total: String(pageCount),
         })}

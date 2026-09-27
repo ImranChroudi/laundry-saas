@@ -15,12 +15,26 @@ export default async function BranchesPage() {
   const dict = await getDict();
 
   const supabase = await createClient();
-  const { data, error } = await supabase
+  const scope = session.access.branchScope;
+
+  let query = supabase
     .from("branches")
     .select(
       "id, name, email, phone, is_active, is_deleted, deleted_at, last_login, last_logout, created_at, updated_at, cash_balance"
-    )
-    .order("created_at", { ascending: false });
+    );
+
+  if (!scope.isGlobal) {
+    query = query.in(
+      "id",
+      scope.branchIds.length
+        ? scope.branchIds
+        : ["00000000-0000-0000-0000-000000000000"]
+    );
+  }
+
+  const { data, error } = await query.order("created_at", {
+    ascending: false,
+  });
 
   return (
     <BranchesBoard

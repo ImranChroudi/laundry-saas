@@ -1,6 +1,7 @@
 "use server";
 
 import { requireAdmin } from "@/lib/auth/guard";
+import { ROLE } from "@/lib/auth/roles";
 import { utcToday, utcYesterday } from "@/lib/dates";
 import { createClient } from "@/lib/supabase/server";
 
@@ -24,12 +25,8 @@ export type AdminDashboardReport = {
   totalCustomers: number;
   monthlyIncome: number;
   todayExpenses: number;
-  monthlyExpenses: number;
-  totalSalaries: number;
   todayRevenue: number;
-  monthlyRevenue: number;
   todayProfile: number;
-  monthlyProfile: number;
   todayAttendance: DashboardAttendanceRow[];
   yesterdayAttendance: DashboardAttendanceRow[];
 };
@@ -57,7 +54,7 @@ async function safeCount(then: CountThen, label: string): Promise<number> {
 async function safeSum<T extends Record<string, number | null>>(
   then: DataThen<T>,
   label: string,
-  field: keyof T
+  field: keyof T,
 ): Promise<number> {
   try {
     const { data, error } = await then;
@@ -72,20 +69,46 @@ async function safeSum<T extends Record<string, number | null>>(
   }
 }
 
+// Chainable branch scope: super_admin (null) stays global; a single assigned
+// branch uses eq, multiple use in. Mirrors has_branch_access RLS semantics.
+type Scopeable = {
+  eq(column: string, value: string): Scopeable;
+  in(column: string, values: string[]): Scopeable;
+};
+
+function withBranchScope<T extends Scopeable>(
+  query: T,
+  branchScope: string[] | null,
+): T {
+  if (!branchScope) return query;
+  if (branchScope.length === 1) {
+    return (query.eq("branch_id", branchScope[0]) as unknown) as T;
+  }
+  return (query.in("branch_id", branchScope) as unknown) as T;
+}
+
 export async function getAdminDashboardAction(): Promise<AdminDashboardResult> {
+  let session: Awaited<ReturnType<typeof requireAdmin>> | null = null;
   try {
-    await requireAdmin();
+    session = await requireAdmin();
   } catch {
     return { ok: false, error: "unauthorized" };
   }
 
   const supabase = await createClient();
 
+  const branchScope =
+    session.profile.role === ROLE.SUPER_ADMIN
+      ? null
+      : session.access.branchScope.branchIds;
+
   const today = utcToday();
   const yesterday = utcYesterday();
   const todayStart = `${today}T00:00:00.000Z`;
   const monthStart = `${today.slice(0, 7)}-01T00:00:00.000Z`;
-  const oldCutoff = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
+  const oldCutoff = new Date(
+    Date.now() - 30 * 24 * 60 * 60 * 1000,
+  ).toISOString();
 
   const [
     todayOrdersCount,
@@ -97,85 +120,109 @@ export async function getAdminDashboardAction(): Promise<AdminDashboardResult> {
     oldCount,
     totalCustomersCount,
     monthlySum,
+    todayRevenueSum,
     todayExpensesSum,
-    monthlyExpensesSum,
-    totalSalariesSum,
     attendanceResult,
   ] = await Promise.all([
     safeCount(
-      supabase.from("orders").select("id", { count: "exact", head: true }).gte("created_at", todayStart),
-      "todayOrders"
+      withBranchScope(
+        supabase.from("orders").select("id", { count: "exact", head: true }),
+        branchScope,
+      ).gte("created_at", todayStart),
+      "todayOrders",
     ),
     safeSum(
-      supabase.from("orders").select("total_price").gte("created_at", todayStart),
+      withBranchScope(
+        supabase.from("orders").select("total_price"),
+        branchScope,
+      ).eq("paid", true).gte("created_at", todayStart),
       "todayIncom",
-      "total_price"
+      "total_price",
     ),
     safeCount(
-      supabase
-        .from("orders")
-        .select("id", { count: "exact", head: true })
-        .eq("status", "completed")
-        .gte("completed_at", todayStart),
-      "completedOrders"
+      withBranchScope(
+        supabase
+          .from("orders")
+          .select("id", { count: "exact", head: true }),
+        branchScope,
+      ).eq("status", "completed").gte("completed_at", todayStart),
+      "completedOrders",
     ),
     safeCount(
-      supabase
-        .from("customers")
-        .select("id", { count: "exact", head: true })
-        .eq("is_deleted", false)
-        .gte("created_at", todayStart),
-      "newCustomers"
+      withBranchScope(
+        supabase.from("customers").select("id", { count: "exact", head: true }),
+        branchScope,
+      ).gte("created_at", todayStart),
+      "newCustomers",
     ),
     safeCount(
-      supabase.from("orders").select("id", { count: "exact", head: true }),
-      "allOrders"
+      withBranchScope(
+        supabase.from("orders").select("id", { count: "exact" }),
+        branchScope,
+      ),
+      "allOrders",
     ),
     safeCount(
-      supabase.from("orders").select("id", { count: "exact", head: true }).in("status", ["completed", "cancelled"]),
-      "finishedOrders"
+      withBranchScope(
+        supabase
+          .from("orders")
+          .select("id", { count: "exact", head: true }),
+        branchScope,
+      ).in("status", ["completed", "cancelled"]),
+      "finishedOrders",
     ),
     safeCount(
-      supabase
-        .from("orders")
-        .select("id", { count: "exact", head: true })
-        .in("status", ["pending", "ready"])
-        .lt("created_at", oldCutoff),
-      "oldOrders"
+      withBranchScope(
+        supabase
+          .from("orders")
+          .select("id", { count: "exact", head: true }),
+        branchScope,
+      ).in("status", ["pending", "ready"]).lt("created_at", oldCutoff),
+      "oldOrders",
     ),
     safeCount(
-      supabase.from("customers").select("id", { count: "exact", head: true }).eq("is_deleted", false),
-      "totalCustomers"
+      withBranchScope(
+        supabase.from("customers").select("id", { count: "exact", head: true }),
+        branchScope,
+      ).eq("is_deleted", false),
+      "totalCustomers",
     ),
     safeSum(
-      supabase.from("orders").select("total_price").gte("created_at", monthStart),
+      withBranchScope(
+        supabase.from("orders").select("total_price"),
+        branchScope,
+      ).eq("paid", true).gte("created_at", monthStart),
       "monthlyIncome",
-      "total_price"
+      "total_price",
     ),
     safeSum(
-      supabase.from("expenses").select("amount").gte("created_at", todayStart),
+      withBranchScope(
+        supabase.from("orders").select("total_price"),
+        branchScope,
+      ).gte("created_at", todayStart),
+      "todayRevenue",
+      "total_price",
+    ),
+    safeSum(
+      withBranchScope(
+        supabase.from("expenses").select("amount"),
+        branchScope,
+      ).gte("created_at", todayStart),
       "todayExpenses",
-      "amount"
+      "amount",
     ),
-    safeSum(
-      supabase.from("expenses").select("amount").gte("created_at", monthStart),
-      "monthlyExpenses",
-      "amount"
-    ),
-    safeSum(
-      supabase.from("employees").select("salary").eq("is_active", true),
-      "totalSalaries",
-      "salary"
-    ),
-    supabase
-      .from("attendance")
-      .select("id, date, first_login, last_logout, employee:employees(name), branch:branches(name)")
-      .in("date", [today, yesterday])
-      .order("date", { ascending: false }),
+    withBranchScope(
+      supabase
+        .from("attendance")
+        .select(
+          "id, date, first_login, last_logout, employee:employees(name), branch:branches(name)",
+        ),
+      branchScope,
+    ).in("date", [today, yesterday]).order("date", { ascending: false }),
   ]);
 
-  const attendanceRows =
-    (attendanceResult.data ?? []) as unknown as DashboardAttendanceRow[];
+  const attendanceRows = (attendanceResult.data ??
+    []) as unknown as DashboardAttendanceRow[];
 
   return {
     ok: true,
@@ -190,14 +237,12 @@ export async function getAdminDashboardAction(): Promise<AdminDashboardResult> {
       totalCustomers: totalCustomersCount,
       monthlyIncome: monthlySum,
       todayExpenses: todayExpensesSum,
-      monthlyExpenses: monthlyExpensesSum,
-      totalSalaries: totalSalariesSum,
-      todayRevenue: todayIncomSum,
-      monthlyRevenue: monthlySum,
-      todayProfile: todayIncomSum - todayExpensesSum - totalSalariesSum,
-      monthlyProfile: monthlySum - monthlyExpensesSum - totalSalariesSum,
+      todayRevenue: todayRevenueSum,
+      todayProfile: todayIncomSum - todayExpensesSum,
       todayAttendance: attendanceRows.filter((row) => row.date === today),
-      yesterdayAttendance: attendanceRows.filter((row) => row.date === yesterday),
+      yesterdayAttendance: attendanceRows.filter(
+        (row) => row.date === yesterday,
+      ),
     },
   };
 }

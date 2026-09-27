@@ -60,6 +60,8 @@ import type { Dict } from "@/lib/i18n/dictionaries";
 import {
   readNotifyPref,
   saveNotifyPref,
+  buildSmsUrl,
+  buildWhatsAppUrl,
   type NotifyMethod,
 } from "@/lib/order-notification";
 
@@ -172,6 +174,9 @@ export function OrdersList({
   const [toWarn, setToWarn] = useState<Order | null>(null);
   const [warning, setWarning] = useState(false);
   const [finishing, setFinishing] = useState(false);
+  const [toFinish, setToFinish] = useState<Order | null>(null);
+  const [toSms, setToSms] = useState<Order | null>(null);
+  const [sendingSms, setSendingSms] = useState(false);
   const [payingId, setPayingId] = useState<string | null>(null);
   const [currentPage, setCurrentPage] = useState(1);
   const [prefOpen, setPrefOpen] = useState(false);
@@ -244,12 +249,11 @@ export function OrdersList({
     [filteredOrders, currentPage]
   );
 
-  const handleMarkFinished = () => {
-    if (!detailOrder) return;
+  const handleMarkFinished = (order: Order) => {
     startTransition(async () => {
       setFinishing(true);
       const result = await markOrderFinishedAction({
-        id: detailOrder.id,
+        id: order.id,
         branch_id: branchId,
       });
       setFinishing(false);
@@ -261,6 +265,7 @@ export function OrdersList({
 
       toast.success(o.finishedSuccess);
       setDetailOrder(null);
+      setToFinish(null);
       router.refresh();
     });
   };
@@ -318,6 +323,31 @@ export function OrdersList({
       .replace("{days}", String(order.days_old))
       .replace("{amount}", String(storageWarningAmount(order.days_old)))
       .replace("{currency}", o.currency);
+
+  const handleSendSms = () => {
+    if (!toSms || sendingSms) return;
+    const phone = toSms.customers?.phone;
+    if (!phone) {
+      toast.error(o.smsSendFailed);
+      setToSms(null);
+      return;
+    }
+
+    setSendingSms(true);
+    startTransition(async () => {
+      try {
+        const url = buildSmsUrl(regularizePhone(phone), smsBody(toSms));
+        window.location.href = url;
+        await new Promise((resolve) => setTimeout(resolve, 450));
+        toast.success(o.smsSentSuccess);
+        setToSms(null);
+      } catch {
+        toast.error(o.smsSendFailed);
+      } finally {
+        setSendingSms(false);
+      }
+    });
+  };
 
   return (
     <div className="grid gap-5">
@@ -621,12 +651,46 @@ export function OrdersList({
                           </Link>
                         </Button>
                         {phone ? (
-                          <Button variant="outline" size="lg" className="h-10 px-4" asChild>
-                            <a href={`tel:${phone.replace(/\s+/g, "")}`}>
-                              <Phone />
-                              {o.call}
-                            </a>
-                          </Button>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              className="h-10 border-transparent bg-blue-600 text-white shadow-sm shadow-blue-600/25 hover:bg-blue-700 hover:text-white sm:h-9"
+                              asChild
+                            >
+                              <a href={`tel:${phone.replace(/\s+/g, "")}`}>
+                                <Phone />
+                                {o.call}
+                              </a>
+                            </Button>
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              className="h-10 border-transparent bg-[#25D366] text-white shadow-sm shadow-emerald-600/25 hover:bg-[#1DB954] hover:text-white sm:h-9"
+                              asChild
+                            >
+                              <a
+                                href={buildWhatsAppUrl(
+                                  regularizePhone(phone),
+                                  smsBody(order)
+                                )}
+                                target="_blank"
+                                rel="noreferrer"
+                              >
+                                <MessageCircle />
+                                {o.whatsapp}
+                              </a>
+                            </Button>
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              className="h-10 border-transparent bg-violet-600 text-white shadow-sm shadow-violet-600/25 hover:bg-violet-700 hover:text-white sm:h-9"
+                              onClick={() => setToSms(order)}
+                            >
+                              <Smartphone />
+                              {o.sendSms}
+                            </Button>
+                          </div>
                         ) : null}
                         {old ? (
                           <Button
@@ -644,10 +708,7 @@ export function OrdersList({
                             variant="success"
                             size="lg"
                             className="h-10 px-4 bg-emerald-600 hover:bg-emerald-700 text-emerald-50"
-                            onClick={() => {
-                              setDetailOrder(order);
-                              handleMarkFinished();
-                            }}
+                            onClick={() => setToFinish(order)}
                           >
                             <CheckCircle2 />
                             {o.markFinished}
@@ -749,6 +810,118 @@ export function OrdersList({
         </AlertDialogContent>
       </AlertDialog>
 
+      <AlertDialog
+        open={toFinish !== null}
+        onOpenChange={(open) => !open && !finishing && setToFinish(null)}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle className="flex items-center gap-2">
+              <CheckCircle2 className="text-emerald-600 dark:text-emerald-400" />
+              {toFinish
+                ? o.markFinishedTitle.replace(
+                    "{number}",
+                    toFinish.order_number.toString()
+                  )
+                : ""}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {o.markFinishedDescription}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+
+          {toFinish ? (
+            <div className="grid gap-1.5 rounded-xl border bg-muted/50 p-3 text-sm">
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-muted-foreground">{o.customer}</span>
+                <span className="font-medium break-words text-end">
+                  {toFinish.customers
+                    ? toFinish.customers.name
+                    : o.customerIdRequired}
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-3 border-t border-border/60 pt-1.5">
+                <span className="text-muted-foreground">{o.totalAmount}</span>
+                <span className="font-bold tabular-nums" dir="ltr">
+                  {formatMoney(dict, toFinish.total_price)} {o.currency}
+                </span>
+              </div>
+            </div>
+          ) : null}
+
+          <AlertDialogFooter className="flex-row gap-2 sm:flex-row sm:justify-end">
+            <AlertDialogCancel disabled={finishing}>{o.cancel}</AlertDialogCancel>
+            <AlertDialogAction
+              variant="success"
+              disabled={finishing}
+              onClick={() => {
+                if (toFinish) handleMarkFinished(toFinish);
+              }}
+            >
+              {finishing ? (
+                <Loader2 className="animate-spin" />
+              ) : (
+                <CheckCircle2 />
+              )}
+              {o.markFinished}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog
+        open={toSms !== null}
+        onOpenChange={(open) => !open && !sendingSms && setToSms(null)}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle className="flex items-center gap-2">
+              <Smartphone className="size-5 text-primary" />
+              {o.sendSms}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {o.smsConfirmDescription}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+
+          {toSms ? (
+            <div className="grid gap-1.5 rounded-xl border bg-muted/50 p-3 text-sm">
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-muted-foreground">{o.customer}</span>
+                <span className="font-medium break-words text-end">
+                  {toSms.customers?.name ?? o.customerIdRequired}
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-3 border-t border-border/60 pt-1.5">
+                <span className="text-muted-foreground">
+                  {o.notifyPhoneLabel}
+                </span>
+                <span dir="ltr" className="font-medium tabular-nums text-end">
+                  {toSms.customers?.phone}
+                </span>
+              </div>
+            </div>
+          ) : null}
+
+          <AlertDialogFooter className="flex-row gap-2 sm:flex-row sm:justify-end">
+            <AlertDialogCancel disabled={sendingSms}>{o.cancel}</AlertDialogCancel>
+            <AlertDialogAction
+              variant="success"
+              className="bg-violet-600 text-white shadow-violet-600/25 hover:bg-violet-700 hover:text-white"
+              disabled={sendingSms}
+              onClick={handleSendSms}
+            >
+              {sendingSms ? (
+                <Loader2 className="animate-spin" />
+              ) : (
+                <Smartphone />
+              )}
+              {sendingSms ? o.smsSending : o.smsConfirmSend}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
       <Dialog
         open={detailOrder !== null}
         onOpenChange={(open) => !open && setDetailOrder(null)}
@@ -758,7 +931,10 @@ export function OrdersList({
             <OrderDetailContent
               dict={dict}
               order={detailOrder}
-              onMarkFinished={handleMarkFinished}
+              onMarkFinished={() => {
+                setDetailOrder(null);
+                setToFinish(detailOrder);
+              }}
               finishing={finishing}
               smsBody={smsBody(detailOrder)}
               employeePhone={

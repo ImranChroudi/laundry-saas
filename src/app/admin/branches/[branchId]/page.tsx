@@ -3,9 +3,9 @@ import { notFound } from "next/navigation";
 
 import { BranchDetailBoard } from "./branch-detail-board";
 import type { BranchSectionErrors } from "./branch-detail-board";
-import type { AttendanceRow, RecentOrderRow, CounterRow, CashRow } from "./types";
+import type { AttendanceRow, RecentOrderRow, CounterRow } from "./types";
 
-import { requireOperational } from "@/lib/auth/guard";
+import { requireOperational, canAccessBranch } from "@/lib/auth/guard";
 import { utcToday, utcYesterday } from "@/lib/dates";
 import { getDict } from "@/lib/i18n/get-dictionary";
 import { createClient } from "@/lib/supabase/server";
@@ -20,7 +20,8 @@ export default async function BranchDetailPage({
   params: Promise<{ branchId: string }>;
 }) {
   const { branchId } = await params;
-  await requireOperational();
+  const session = await requireOperational();
+  if (!canAccessBranch(session, branchId)) notFound();
   const dict = await getDict();
 
   const supabase = await createClient();
@@ -40,7 +41,6 @@ export default async function BranchDetailPage({
     isSuperResult,
     ordersResult,
     counterResult,
-    cashResult,
   ] = await Promise.all([
     supabase
       .from("branches")
@@ -104,11 +104,6 @@ export default async function BranchDetailPage({
       .select("branch_id, branch:branches(name), current_order_number")
       .eq("branch_id", branchId)
       .maybeSingle(),
-    supabase
-      .from("branch_cash")
-      .select("balance")
-      .eq("branch_id", branchId)
-      .maybeSingle(),
   ]);
 
   if (branchError || !branch) {
@@ -159,8 +154,8 @@ export default async function BranchDetailPage({
     punches: !!punchesResult.error,
     orders: !!ordersResult.error,
     counter: !!counterResult.error,
-    cash: !!cashResult.error,
     permissions: !!isSuperResult.error,
+    cash: false,
   };
 
   for (const [key, result] of Object.entries({
@@ -173,7 +168,6 @@ export default async function BranchDetailPage({
     punches: punchesResult,
     orders: ordersResult,
     counter: counterResult,
-    cash: cashResult,
     permissions: isSuperResult,
   })) {
     if (result.error) {
@@ -200,7 +194,11 @@ export default async function BranchDetailPage({
       yesterdayAttendance={yesterdayAttendance}
       punches={punchesResult.data ?? []}
       counter={(counterData ?? null) as CounterRow | null}
-      cash={(cashResult.data ?? null) as CashRow | null}
+      cash={
+        branch.cash_balance === undefined
+          ? null
+          : { branch_id: branch.id, balance: branch.cash_balance }
+      }
       canAdjustCash={isSuperResult.data === true}
       accountHasUser={(accessResult.data?.length ?? 0) > 0}
       errors={errors}

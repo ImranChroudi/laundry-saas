@@ -9,7 +9,6 @@ export const dynamic = "force-dynamic";
 
 export default async function BranchHomePage() {
   const [session, dict] = await Promise.all([requireBranch(), getDict()]);
-  console.log(session);
 
   let todayAttendance: {
     id: string;
