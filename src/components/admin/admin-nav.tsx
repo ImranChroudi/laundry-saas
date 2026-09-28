@@ -85,7 +85,7 @@ export function AdminNav({ dict, role }: { dict: Dict; role: Role }) {
         <div
           className={cn(
             "mx-auto grid max-w-lg gap-1 p-2",
-            links.length === 5 ? "grid-cols-5" : "grid-cols-4"
+            links.length === 5 ? "grid-cols-5" : links.length === 3 ? "grid-cols-3" : "grid-cols-4"
           )}
         >
           {links.map(({ href, label, icon: Icon }) => {
