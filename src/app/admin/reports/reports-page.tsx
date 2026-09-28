@@ -164,11 +164,11 @@ export function ReportsPage({
       value: `${(stats?.totalIncome ?? 0).toLocaleString()} ${dict.reports.currency}`,
       icon: CircleDollarSign,
     },
-    {
-      label: dict.reports.totalRevenue,
-      value: `${(stats?.totalRevenue ?? 0).toLocaleString()} ${dict.reports.currency}`,
-      icon: TrendingUp,
-    },
+    // {
+    //   label: dict.reports.totalRevenue,
+    //   value: `${(stats?.totalRevenue ?? 0).toLocaleString()} ${dict.reports.currency}`,
+    //   icon: TrendingUp,
+    // },
     {
       label: dict.reports.totalExpenses,
       value: `${(stats?.totalExpenses ?? 0).toLocaleString()} ${dict.reports.currency}`,

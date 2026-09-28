@@ -259,3 +259,289 @@ html[dir="rtl"] .skeleton::after {
     animation: none;
   }
 }
+
+/* ---------- App splash: cosmic launch animation ---------- */
+.app-splash {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  overflow: hidden;
+  isolation: isolate;
+  display: grid;
+  place-items: center;
+  background:
+    radial-gradient(120% 90% at 50% 118%, #1b2a7a 0%, transparent 55%),
+    radial-gradient(85% 60% at 84% -8%, #4b2d9e 0%, transparent 62%),
+    radial-gradient(70% 55% at 6% 10%, #0e3f8f 0%, transparent 60%),
+    linear-gradient(165deg, #05081f 0%, #0b1033 45%, #151b50 100%);
+  transition: opacity 0.55s ease, filter 0.55s ease, transform 0.55s ease;
+}
+
+.app-splash::before {
+  content: "";
+  position: absolute;
+  inset: -40%;
+  z-index: -1;
+  background:
+    radial-gradient(38% 40% at 30% 28%, rgba(56, 140, 255, 0.28), transparent 70%),
+    radial-gradient(30% 34% at 70% 60%, rgba(178, 102, 255, 0.22), transparent 70%),
+    radial-gradient(26% 30% at 55% 22%, rgba(0, 220, 255, 0.16), transparent 70%);
+  filter: blur(32px);
+  animation: splash-aurora 7s ease-in-out infinite alternate;
+}
+
+@keyframes splash-aurora {
+  0% {
+    transform: translate3d(-3%, -2%, 0) rotate(-2deg) scale(1);
+  }
+  100% {
+    transform: translate3d(3%, 3%, 0) rotate(3deg) scale(1.1);
+  }
+}
+
+.app-splash--exit {
+  opacity: 0;
+  filter: blur(10px);
+  transform: scale(1.05);
+  pointer-events: none;
+}
+
+.app-splash__sea {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+/* Floating soap bubbles drifting up like tiny planets */
+.app-splash__bubble {
+  position: absolute;
+  bottom: -110px;
+  border-radius: 9999px;
+  background:
+    radial-gradient(circle at 32% 26%, rgba(255, 255, 255, 0.92), rgba(180, 220, 255, 0.3) 42%, rgba(24, 62, 150, 0.2) 80%);
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  box-shadow:
+    inset -6px -9px 18px -6px rgba(0, 30, 80, 0.55),
+    0 0 26px -8px rgba(120, 220, 255, 0.7);
+  animation:
+    splash-rise var(--dur, 8s) linear infinite,
+    splash-drift var(--sway, 4s) ease-in-out infinite alternate;
+  animation-delay: var(--delay, 0s);
+}
+
+@keyframes splash-rise {
+  0% {
+    transform: translate3d(0, 0, 0) rotate(0deg);
+    opacity: 0;
+  }
+  6% {
+    opacity: 0.95;
+  }
+  60% {
+    opacity: 0.8;
+  }
+  92% {
+    opacity: 0.4;
+  }
+  100% {
+    transform: translate3d(0, -120dvh, 0) rotate(28deg);
+    opacity: 0;
+  }
+}
+
+@keyframes splash-drift {
+  from {
+    margin-left: calc(var(--drift, 0px) * -1);
+  }
+  to {
+    margin-left: var(--drift, 0px);
+  }
+}
+
+/* Twinkling stars */
+.app-splash__star {
+  position: absolute;
+  border-radius: 9999px;
+  background: #fff;
+  box-shadow: 0 0 12px 2px rgba(160, 220, 255, 0.8);
+  animation: splash-twinkle var(--dur, 3s) ease-in-out infinite;
+  animation-delay: var(--delay, 0s);
+}
+
+@keyframes splash-twinkle {
+  0%,
+  100% {
+    opacity: 0.1;
+    transform: scale(0.7);
+  }
+  50% {
+    opacity: 0.95;
+    transform: scale(1.3);
+  }
+}
+
+.app-splash__content {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  gap: 1.25rem;
+  padding: 1.5rem;
+  text-align: center;
+  animation: splash-fade-in 0.9s ease-out 0.15s both;
+}
+
+.app-splash__rings {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+
+.app-splash__ring {
+  position: absolute;
+  border-radius: 9999px;
+  border: 1px solid rgba(160, 200, 255, 0.22);
+  box-shadow:
+    0 0 44px -8px rgba(96, 165, 250, 0.4),
+    inset 0 0 34px -12px rgba(96, 165, 250, 0.45);
+  animation: splash-halo 3.2s ease-in-out infinite;
+}
+
+@keyframes splash-halo {
+  0%,
+  100% {
+    opacity: 0.3;
+    transform: scale(0.94);
+  }
+  50% {
+    opacity: 0.85;
+    transform: scale(1.08);
+  }
+}
+
+.app-splash__logo {
+  position: relative;
+  z-index: 1;
+  width: 7rem;
+  height: 7rem;
+  border-radius: 1.75rem;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.12);
+  backdrop-filter: blur(6px);
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  box-shadow:
+    0 24px 70px -22px rgba(56, 140, 255, 0.9),
+    inset 0 0 24px -10px rgba(255, 255, 255, 0.6);
+  animation: splash-pop 0.9s cubic-bezier(0.22, 1.4, 0.36, 1) 0.15s both;
+}
+
+.app-splash__logo img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+@keyframes splash-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.4) rotate(-8deg);
+  }
+  55% {
+    opacity: 1;
+    transform: scale(1.12) rotate(2deg);
+  }
+  72% {
+    transform: scale(0.96) rotate(-1deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(0deg);
+  }
+}
+
+.app-splash__brand {
+  font-family: var(--font-heading);
+  font-size: 3rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1;
+  background-image: linear-gradient(
+    110deg,
+    #a7c8ff 0%,
+    #ffffff 30%,
+    #ffe9a8 48%,
+    #ffffff 62%,
+    #9fe8ff 80%,
+    #a7c8ff 100%
+  );
+  background-size: 220% auto;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation:
+    splash-shimmer 2.6s linear infinite,
+    splash-fade-in 0.8s ease-out 0.35s both;
+}
+
+@keyframes splash-shimmer {
+  from {
+    background-position: 200% center;
+  }
+  to {
+    background-position: -200% center;
+  }
+}
+
+.app-splash__tagline {
+  color: rgb(224 231 255 / 0.82);
+  font-size: 0.875rem;
+  font-weight: 500;
+  animation: splash-fade-in 0.8s ease-out 0.55s both;
+}
+
+.app-splash__progress {
+  position: relative;
+  margin-top: 0.5rem;
+  width: 10rem;
+  height: 3px;
+  border-radius: 9999px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.app-splash__progress span {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, #8fd4ff, #fff, #c9b2ff, transparent);
+  animation: splash-progress 1.1s ease-in-out infinite;
+}
+
+@keyframes splash-progress {
+  from {
+    transform: translateX(-105%);
+  }
+  to {
+    transform: translateX(105%);
+  }
+}
+
+@keyframes splash-fade-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-splash,
+  .app-splash__sea {
+    display: none;
+  }
+}

@@ -1,6 +1,8 @@
 import type { Metadata, Viewport } from "next";
 import { Cairo } from "next/font/google";
 import { Toaster } from "@/components/ui/sonner";
+import { AppSplash } from "@/components/ui/app-splash";
+import { getDict } from "@/lib/i18n/get-dictionary";
 import "./globals.css";
 
 const cairo = Cairo({
@@ -32,7 +34,8 @@ export const viewport: Viewport = {
   userScalable: false,
 };
 
-export default function RootLayout({ children }: LayoutProps<"/">) {
+export default async function RootLayout({ children }: LayoutProps<"/">) {
+  const dict = await getDict();
   return (
     <html lang="ar" dir="rtl" className={`${cairo.variable} antialiased`}>
       <head>
@@ -43,6 +46,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       <body className="min-h-full flex flex-col">
         {children}
         <Toaster />
+        <AppSplash brand="مصبة" tagline={dict.authShell.tagline} />
       </body>
     </html>
   );

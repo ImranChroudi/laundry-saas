@@ -1,4 +1,5 @@
 import { requireBranch } from "@/lib/auth/guard";
+import { assertBranchReadyForOrder } from "@/lib/attendance";
 import { getDict } from "@/lib/i18n/get-dictionary";
 import { createClient } from "@/lib/supabase/server";
 
@@ -120,6 +121,10 @@ export default async function OrdersPage() {
 
   const annotatedOrders = annotateOrderAge(orders ?? []);
 
+  // An employee registered their matricule (check-in) this branch/local day ->
+  // they are allowed to add orders. Server truth, distinct from the page gate.
+  const ready = await assertBranchReadyForOrder(branchId);
+
   return (
     <OrdersList
       dict={dict}
@@ -127,6 +132,7 @@ export default async function OrdersPage() {
       branchId={branchId}
       employeeId={session.profile.id}
       employeePhones={employeePhones}
+      canAddOrder={ready.ok}
     />
   );
 }

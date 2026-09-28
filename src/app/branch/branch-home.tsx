@@ -336,7 +336,16 @@ export function BranchHome({
               </Card>
             </Link>
 
-            <Link href="/branch/orders/new" className="group">
+            <Link
+              href="/branch/orders/new"
+              className="group"
+              onClick={(e) => {
+                if (!currentlyActive) {
+                  e.preventDefault();
+                  toast.error(dict.orders.matriculeRequiredAlert);
+                }
+              }}
+            >
               <Card className="border-primary/30 bg-primary/5 h-full transition-all hover:shadow-card-hover group-hover:-translate-y-0.5">
                 <CardHeader className="flex flex-row items-center gap-3 space-y-0 pb-3">
                   <span className="grid size-10 place-items-center rounded-xl bg-primary text-primary-foreground shadow-sm shadow-primary/20">

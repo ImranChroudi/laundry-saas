@@ -152,15 +152,24 @@ export function OrdersList({
   branchId,
   employeeId,
   employeePhones,
+  canAddOrder,
 }: {
   dict: Dict;
   orders: Order[];
   branchId: string;
   employeeId: string;
   employeePhones: Record<string, string | null>;
+  canAddOrder: boolean;
 }) {
   const o = dict.orders;
   const router = useRouter();
+
+  const handleAddOrderClick = (e: { preventDefault: () => void }) => {
+    if (!canAddOrder) {
+      e.preventDefault();
+      toast.error(o.matriculeRequiredAlert);
+    }
+  };
 
   const [customerQuery, setCustomerQuery] = useState("");
   const [orderNumberQuery, setOrderNumberQuery] = useState("");
@@ -169,14 +178,19 @@ export function OrdersList({
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
   const [oldOnly, setOldOnly] = useState(false);
+  const [deliveryOnly, setDeliveryOnly] = useState(false);
 
   const [detailOrder, setDetailOrder] = useState<Order | null>(null);
   const [toWarn, setToWarn] = useState<Order | null>(null);
   const [warning, setWarning] = useState(false);
+  const [warnLang, setWarnLang] = useState<"ar" | "fr">(
+    dict.locale === "fr" ? "fr" : "ar"
+  );
   const [finishing, setFinishing] = useState(false);
   const [toFinish, setToFinish] = useState<Order | null>(null);
   const [toSms, setToSms] = useState<Order | null>(null);
   const [sendingSms, setSendingSms] = useState(false);
+  const [warnSms, setWarnSms] = useState(false);
   const [payingId, setPayingId] = useState<string | null>(null);
   const [currentPage, setCurrentPage] = useState(1);
   const [prefOpen, setPrefOpen] = useState(false);
@@ -190,7 +204,8 @@ export function OrdersList({
     serialQuery.trim() !== "" ||
     dateFrom !== "" ||
     dateTo !== "" ||
-    oldOnly;
+    oldOnly ||
+    deliveryOnly;
 
   const resetFilters = () => {
     setCustomerQuery("");
@@ -200,6 +215,7 @@ export function OrdersList({
     setDateFrom("");
     setDateTo("");
     setOldOnly(false);
+    setDeliveryOnly(false);
     setCurrentPage(1);
   };
 
@@ -235,9 +251,10 @@ export function OrdersList({
       if (dateTo && dateKey(order.created_at) > dateTo) return false;
 
       if (oldOnly && !order.is_old) return false;
+      if (deliveryOnly && !order.delivery) return false;
       return true;
     });
-  }, [orders, customerQuery, orderNumberQuery, basketQuery, serialQuery, dateFrom, dateTo, oldOnly]);
+  }, [orders, customerQuery, orderNumberQuery, basketQuery, serialQuery, dateFrom, dateTo, oldOnly, deliveryOnly]);
 
   const totalPages = Math.max(1, Math.ceil(filteredOrders.length / itemsPerPage));
   const paginatedOrders = useMemo(
@@ -311,14 +328,71 @@ export function OrdersList({
     });
   };
 
+  const recordWarn = async (order: Order) => {
+    const result = await warnCustomerAction({
+      id: order.id,
+      branch_id: branchId,
+    });
+    if (!result.ok) toast.error(result.error);
+  };
+
+  // Send the 30-day warning message via WhatsApp, then mark the customer warned.
+  const handleWarnWhatsApp = () => {
+    if (!toWarn || warning) return;
+    const phone = toWarn.customers?.phone;
+    if (!phone) {
+      toast.error(o.smsSendFailed);
+      return;
+    }
+    setWarning(true);
+    startTransition(async () => {
+      window.location.href = buildWhatsAppUrl(
+        regularizePhone(phone),
+        warnBody(toWarn!)
+      );
+      await new Promise((resolve) => setTimeout(resolve, 800));
+      await recordWarn(toWarn!);
+      setWarning(false);
+      toast.success(o.warnSentWhatsApp);
+      setToWarn(null);
+      router.refresh();
+    });
+  };
+
+  // Send the 30-day warning message via SMS, then mark the customer warned.
+  const handleWarnSms = () => {
+    if (!toWarn || warning) return;
+    const phone = toWarn.customers?.phone;
+    if (!phone) {
+      toast.error(o.smsSendFailed);
+      setWarnSms(false);
+      return;
+    }
+    setWarning(true);
+    startTransition(async () => {
+      try {
+        const url = buildSmsUrl(regularizePhone(phone), warnBody(toWarn!));
+        window.location.href = url;
+        await new Promise((resolve) => setTimeout(resolve, 450));
+        await recordWarn(toWarn!);
+        toast.success(o.warnSentSms);
+        setWarnSms(false);
+        setToWarn(null);
+        router.refresh();
+      } finally {
+        setWarning(false);
+      }
+    });
+  };
+
   const smsBody = (order: Order) =>
     o.smsReadyMessage
       .replace("{number}", order.order_number.toString())
       .replace("{total}", formatMoney(dict, order.total_price))
       .replace("{currency}", o.currency);
 
-  const warnBody = (order: Order) =>
-    o.warnMessage
+  const warnBody = (order: Order, lang: "ar" | "fr" = warnLang) =>
+    (lang === "ar" ? o.warnMessageAr : o.warnMessageFr)
       .replace("{number}", order.order_number.toString())
       .replace("{days}", String(order.days_old))
       .replace("{amount}", String(storageWarningAmount(order.days_old)))
@@ -377,7 +451,7 @@ export function OrdersList({
             <Settings2 />
             <span className="hidden sm:inline">{o.notifyPrefTitle}</span>
           </Button>
-          <Link href="/branch/orders/new">
+          <Link href="/branch/orders/new" onClick={handleAddOrderClick}>
             <Button size="lg">
               <Plus />
               {o.add}
@@ -393,7 +467,7 @@ export function OrdersList({
             title={o.empty}
             description={o.emptyAction}
             action={
-              <Link href="/branch/orders/new">
+              <Link href="/branch/orders/new" onClick={handleAddOrderClick}>
                 <Button>
                   <Plus />
                   {o.add}
@@ -485,6 +559,18 @@ export function OrdersList({
                 >
                   <ListFilter />
                   {o.oldFilter}
+                </Button>
+                <Button
+                  variant={deliveryOnly ? "default" : "outline"}
+                  size="sm"
+                  className="h-9"
+                  onClick={() => {
+                    setDeliveryOnly((v) => !v);
+                    setCurrentPage(1);
+                  }}
+                >
+                  <Truck />
+                  {o.deliveryOnlyFilter}
                 </Button>
                 {hasActiveFilters ? (
                   <Button
@@ -784,14 +870,70 @@ export function OrdersList({
                     .replace("{currency}", o.currency)}
                 </p>
               </div>
-              <div className="rounded-xl border bg-muted/50 p-3 text-xs leading-relaxed">
-                {warnBody(toWarn)}
+              <div className="grid gap-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-muted-foreground text-xs">
+                    {o.warnLangLabel}
+                  </p>
+                  <div className="flex gap-1">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant={warnLang === "ar" ? "default" : "outline"}
+                      className="h-8 px-3"
+                      onClick={() => setWarnLang("ar")}
+                    >
+                      {o.warnLangAr}
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant={warnLang === "fr" ? "default" : "outline"}
+                      className="h-8 px-3"
+                      onClick={() => setWarnLang("fr")}
+                    >
+                      {o.warnLangFr}
+                    </Button>
+                  </div>
+                </div>
+                <div className="rounded-xl border bg-muted/50 p-3 text-xs leading-relaxed">
+                  {warnBody(toWarn)}
+                </div>
               </div>
               {toWarn.customer_warned_at ? (
                 <p className="text-muted-foreground flex items-center gap-1.5 text-xs">
                   <BellRing className="size-3.5" />
                   {o.warnedOn}: {formatDateTime(dict, toWarn.customer_warned_at)}
                 </p>
+              ) : null}
+              {toWarn.customers?.phone ? (
+                <div className="grid gap-2 border-t pt-2">
+                  <p className="text-muted-foreground text-xs">
+                    {o.warnSendHint}
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={warning}
+                      className="h-9 border-transparent bg-[#25D366] text-white shadow-sm shadow-emerald-600/25 hover:bg-[#1DB954] hover:text-white"
+                      onClick={handleWarnWhatsApp}
+                    >
+                      <MessageCircle />
+                      {o.whatsapp}
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={warning}
+                      className="h-9 border-transparent bg-violet-600 text-white shadow-sm shadow-violet-600/25 hover:bg-violet-700 hover:text-white"
+                      onClick={() => setWarnSms(true)}
+                    >
+                      <Smartphone />
+                      {o.sendSms}
+                    </Button>
+                  </div>
+                </div>
               ) : null}
             </div>
           ) : null}
@@ -805,6 +947,64 @@ export function OrdersList({
             >
               {warning ? <Loader2 className="animate-spin" /> : <BellRing />}
               {toWarn?.customer_warned_at ? o.alreadyWarnedReset : o.warnConfirm}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog
+        open={warnSms}
+        onOpenChange={(open) => !open && !warning && setWarnSms(false)}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle className="flex items-center gap-2">
+              <Smartphone className="size-5 text-primary" />
+              {o.sendSms}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {o.smsConfirmDescription}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+
+          {toWarn ? (
+            <div className="grid gap-1.5">
+              <div className="grid gap-1.5 rounded-xl border bg-muted/50 p-3 text-sm">
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-muted-foreground">{o.customer}</span>
+                  <span className="font-medium break-words text-end">
+                    {toWarn.customers?.name ?? o.customerIdRequired}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-3 border-t border-border/60 pt-1.5">
+                  <span className="text-muted-foreground">
+                    {o.notifyPhoneLabel}
+                  </span>
+                  <span dir="ltr" className="font-medium tabular-nums text-end">
+                    {toWarn.customers?.phone}
+                  </span>
+                </div>
+              </div>
+              <div className="rounded-xl border bg-muted/50 p-3 text-xs leading-relaxed">
+                {warnBody(toWarn)}
+              </div>
+            </div>
+          ) : null}
+
+          <AlertDialogFooter className="flex-row gap-2 sm:flex-row sm:justify-end">
+            <AlertDialogCancel disabled={warning}>{o.cancel}</AlertDialogCancel>
+            <AlertDialogAction
+              variant="success"
+              className="bg-violet-600 text-white shadow-violet-600/25 hover:bg-violet-700 hover:text-white"
+              disabled={warning}
+              onClick={handleWarnSms}
+            >
+              {warning ? (
+                <Loader2 className="animate-spin" />
+              ) : (
+                <Smartphone />
+              )}
+              {warning ? o.smsSending : o.smsConfirmSend}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

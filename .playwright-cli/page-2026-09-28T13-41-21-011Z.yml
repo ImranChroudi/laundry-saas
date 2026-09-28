@@ -1,0 +1,32 @@
+- generic [active] [ref=e1]:
+  - generic [ref=e2]:
+    - banner [ref=e3]:
+      - generic [ref=e4]:
+        - img "دار الغسيل" [ref=e5]
+        - text: دار الغسيل
+      - button "Switch to French" [ref=e6]: FR
+    - main [ref=e7]:
+      - generic [ref=e11]:
+        - generic [ref=e12]:
+          - heading "تسجيل الدخول" [level=1] [ref=e13]
+          - paragraph [ref=e14]: أدخل بريدك الإلكتروني وكلمة المرور للوصول إلى لوحة التحكم
+        - generic [ref=e15]:
+          - generic [ref=e16]:
+            - generic [ref=e17]: البريد الإلكتروني
+            - textbox "البريد الإلكتروني" [ref=e18]:
+              - /placeholder: name@company.com
+          - generic [ref=e19]:
+            - generic [ref=e20]: كلمة المرور
+            - generic [ref=e21]:
+              - textbox "كلمة المرور" [ref=e22]:
+                - /placeholder: ••••••••
+              - button "إظهار كلمة المرور" [ref=e23]
+          - button "متابعة" [ref=e24]
+          - link "نسيت كلمة المرور؟" [ref=e26] [cursor=pointer]:
+            - /url: /forgot-password
+    - contentinfo [ref=e27]: دار الغسيل © 2026
+  - region "Notifications alt+T"
+  - generic [ref=e29]:
+    - generic [ref=e32]: مصبة
+    - paragraph [ref=e33]: إدارة مغاسل منصتان، بسلاسة واحترافية
+  - button "Open Next.js Dev Tools" [ref=e41] [cursor=pointer]
