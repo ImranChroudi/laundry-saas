@@ -522,6 +522,7 @@ export const ar = {
     prev: "السابق",
     next: "التالي",
     nameRequired: "الاسم مطلوب",
+    duplicateByPhone: "يوجد عميل مسجل بنفس هذا الرقم بالفعل (رقم العميل: {number})",
   },
   orders: {
     title: "الطلبات",
@@ -575,6 +576,15 @@ export const ar = {
     selectCustomer: "اختر عميلاً",
     noCustomersFound: "لا يوجد عملاء مطابقون",
     customerIdRequired: "مطلوب: رقم العميل أو الاسم والهاتف",
+    customerNumberHint: "سيتم عرضه كـ #{number}",
+    customerLookupSearching: "جارٍ البحث...",
+    customerFound: "تم العثور على العميل",
+    customerNotFound: "العميل غير موجود بهذا الرقم",
+    customerNotFoundCreateHint:
+      "لم يتم العثور على عميل بهذا الرقم. لإنشاء عميل جديد املأ الاسم والهاتف أدناه.",
+    customerCreateNew: "إنشاء عميل جديد",
+    customerNotFoundByNumber:
+      "رقم العميل غير موجود. لن يتم إنشاء عميل تلقائيًا برقم غير صحيح.",
     autoCreateHint: "سيتم إضافة هذا العميل تلقائياً عند حفظ الطلب",
 
     services: "الخدمات",
@@ -1319,6 +1329,7 @@ genericError: "Une erreur est survenue, réessayez",
       prev: "Précédent",
       next: "Suivant",
       nameRequired: "Le nom est requis",
+      duplicateByPhone: "Un client est déjà enregistré avec ce numéro (N° client : {number})",
       unauthorized: "Vous n'êtes pas autorisé à effectuer cette action",
       backToHome: "Retour à l'accueil",
     },
@@ -1374,6 +1385,15 @@ genericError: "Une erreur est survenue, réessayez",
       selectCustomer: "Sélectionner un client",
       noCustomersFound: "Aucun client correspondant",
       customerIdRequired: "Requis : numéro client ou nom et téléphone",
+      customerNumberHint: "Aperçu : #{number}",
+      customerLookupSearching: "Recherche...",
+      customerFound: "Client trouvé",
+      customerNotFound: "Ce numéro client est introuvable",
+      customerNotFoundCreateHint:
+        "Aucun client ne correspond à ce numéro. Pour créer un nouveau client, renseignez le nom et le téléphone ci-dessous.",
+      customerCreateNew: "Créer un nouveau client",
+      customerNotFoundByNumber:
+        "Numéro client introuvable. Aucun client ne sera créé automatiquement pour un numéro incorrect.",
       autoCreateHint: "Ce client sera ajouté automatiquement lors de l'enregistrement",
 
       services: "Services",

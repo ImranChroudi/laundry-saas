@@ -121,11 +121,21 @@ export async function getStatsAction(
     .lte("created_at", `${to}T23:59:59Z`);
   if (!target.all) ordersQuery = ordersQuery.eq("branch_id", target.branchId);
 
+  let IncompleteOrdersQuery = supabase
+    .from("orders")
+    .select("id, total_price, status", { count: "exact" })
+    .gte("created_at", `${from}T00:00:00Z`)
+    .lte("created_at", `${to}T23:59:59Z`);
+  if (!target.all) ordersQuery = ordersQuery.eq("branch_id", target.branchId)
+  .in("status", ["pending" , "ready"]);
+
   const { count: totalOrders } = await ordersQuery;
 
   const { count: completedOrders } = await ordersQuery.eq("status", "completed");
 
-  const { count: incompleteOrders } = await ordersQuery.in("status", ["pending", "ready"]);
+  const { count: incompleteOrders } = await IncompleteOrdersQuery;
+
+  console.log("incompleteOrders" , incompleteOrders)
 
   let paidQuery = supabase
     .from("orders")

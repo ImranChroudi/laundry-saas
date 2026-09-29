@@ -550,6 +550,7 @@ export type Database = {
           branch_id: string;
           name: string;
           phone: string | null;
+          customer_number: number;
           deleted_at: string | null;
           is_deleted: boolean;
           created_at: string;
@@ -560,6 +561,7 @@ export type Database = {
           branch_id: string;
           name: string;
           phone?: string | null;
+          customer_number?: number;
           deleted_at?: string | null;
           created_at?: string;
           updated_at?: string;
@@ -569,6 +571,7 @@ export type Database = {
           branch_id?: string;
           name?: string;
           phone?: string | null;
+          customer_number?: number;
           deleted_at?: string | null;
           created_at?: string;
           updated_at?: string;

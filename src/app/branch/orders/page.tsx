@@ -23,7 +23,7 @@ type OrderRow = {
   updated_at: string | null;
   completed_at: string | null;
   customer_warned_at: string | null;
-  customers: { name: string; phone: string | null } | null;
+  customers: { name: string; phone: string | null; customer_number: number } | null;
   employees: { name: string } | null;
   order_items: Array<{
     id: string;
@@ -81,7 +81,7 @@ export default async function OrdersPage() {
       updated_at,
       completed_at,
       customer_warned_at,
-      customers (name, phone),
+      customers (name, phone, customer_number),
       employees (name),
       order_items (
         id,

@@ -22,6 +22,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
+import { formatCustomerNumber } from "@/lib/format";
 import { Input } from "@/components/ui/input";
 import {
   Dialog,
@@ -82,6 +83,7 @@ export type CustomerRow = {
   branch_id: string;
   name: string;
   phone: string | null;
+  customer_number: number;
   created_at: string;
   deleted_at: string | null;
 };
@@ -224,7 +226,15 @@ export function CustomersBoard({
                       {initials(c.name)}
                     </span>
                     <div className="min-w-0">
-                      <p className="truncate font-semibold">{c.name}</p>
+                      <p className="flex flex-wrap items-center gap-1.5 font-semibold">
+                        {c.name}
+                        <span
+                          dir="ltr"
+                          className="text-muted-foreground font-mono text-[11px] font-normal tabular-nums"
+                        >
+                          #{formatCustomerNumber(c.customer_number)}
+                        </span>
+                      </p>
                       {c.phone ? (
                         <p
                           dir="ltr"
@@ -401,13 +411,22 @@ function CustomerFormDialog({
       const result = editing
         ? await updateCustomerAction({ ...payload, id: customer.id })
         : await createCustomerAction(payload);
-      if ("error" in result && !result.ok) {
+      if (!result.ok) {
         toast.error(result.error);
         return;
       }
-      toast.success(
-        editing ? dict.customers.updatedSuccess : dict.customers.createdSuccess
-      );
+      if (result.duplicate) {
+        toast(
+          dict.customers.duplicateByPhone.replace(
+            "{number}",
+            formatCustomerNumber(result.customer.customer_number)
+          )
+        );
+      } else {
+        toast.success(
+          editing ? dict.customers.updatedSuccess : dict.customers.createdSuccess
+        );
+      }
       onSaved();
       router.refresh();
     });

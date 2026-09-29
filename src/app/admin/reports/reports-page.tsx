@@ -324,7 +324,7 @@ export function ReportsPage({
         <>
           {stats ? (
             <section aria-label={dict.reports.mainStats}>
-              <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+              <div className="grid grid-cols-1 gap-4 lg:grid-cols-4">
                 {statCards.map(({ label, value, icon: Icon }) => (
                   <Card key={label} size="sm">
                     <CardContent className="flex items-center gap-3 py-4">

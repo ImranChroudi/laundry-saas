@@ -11,6 +11,7 @@ import {
   Loader2,
   ReceiptText,
   MessageCircle,
+  Search,
   Smartphone,
 } from "lucide-react";
 import Link from "next/link";
@@ -48,7 +49,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { formatMoney } from "@/lib/format";
+import { formatMoney, formatCustomerNumber } from "@/lib/format";
 import { cn } from "cn";
 import type { Dict } from "@/lib/i18n/dictionaries";
 
@@ -57,6 +58,7 @@ import {
   getOrderNotificationAction,
   updateOrderAction,
 } from "@/actions/orders";
+import { lookupCustomerAction } from "@/actions/customers";
 import {
   buildSmsUrl,
   buildWhatsAppUrl,
@@ -86,6 +88,7 @@ type Customer = {
   id: string;
   name: string;
   phone: string | null;
+  customer_number: number | null;
 };
 
 type OrderItem = {
@@ -166,8 +169,19 @@ export function AddOrderForm({
   const [selectedCustomerId, setSelectedCustomerId] = useState<string | null>(
     () => existingOrder?.customer_id ?? null
   );
+  const [selectedCustomerNumber, setSelectedCustomerNumber] = useState<number | null>(
+    () => initialCustomer?.customer_number ?? null
+  );
   const [searchResults, setSearchResults] = useState<Customer[]>([]);
   const [showSearchResults, setShowSearchResults] = useState(false);
+
+  // Returning-customer lookup by Customer ID (numeric, DB-issued).
+  const [customerIdInput, setCustomerIdInput] = useState(() =>
+    initialCustomer?.customer_number ? String(initialCustomer.customer_number) : ""
+  );
+  const [customerLookup, setCustomerLookup] = useState<
+    "idle" | "checking" | "found" | "notfound"
+  >(() => (existingOrder?.customer_id && initialCustomer?.customer_number ? "found" : "idle"));
 
   const [selectedServiceId, setSelectedServiceId] = useState<string | null>(null);
   const [quantity, setQuantity] = useState(1);
@@ -244,6 +258,8 @@ export function AddOrderForm({
     if (field === "name") setCustomerName(name);
     else setCustomerPhone(phone);
     setSelectedCustomerId(null);
+    setSelectedCustomerNumber(null);
+    setCustomerLookup("idle");
     setValidationErrors((prev) => ({
       ...prev,
       customer: "",
@@ -267,13 +283,48 @@ export function AddOrderForm({
     setShowSearchResults(true);
   };
 
-  const selectCustomer = (customer: Customer) => {
+  const applyCustomer = (customer: Customer) => {
     setSelectedCustomerId(customer.id);
+    setSelectedCustomerNumber(customer.customer_number ?? null);
     setCustomerName(customer.name);
     setCustomerPhone(customer.phone || "");
+    setCustomerIdInput(
+      customer.customer_number ? String(customer.customer_number) : ""
+    );
     setSearchResults([]);
     setShowSearchResults(false);
-    setValidationErrors((prev) => ({ ...prev, customer: "", customerName: "", customerPhone: "" }));
+    setCustomerLookup("found");
+    setValidationErrors((prev) => ({
+      ...prev,
+      customer: "",
+      customerName: "",
+      customerPhone: "",
+    }));
+  };
+
+  const selectCustomer = (customer: Customer) => {
+    applyCustomer(customer);
+  };
+
+  // Look up a returning customer by its Customer ID (number).
+  const handleLookupCustomer = async () => {
+    const digits = customerIdInput.replace(/\D/g, "");
+    const number = parseInt(digits, 10);
+    if (!digits || !Number.isInteger(number) || number < 1) return;
+
+    setCustomerLookup("checking");
+    const res = await lookupCustomerAction({ customer_number: number });
+    setCustomerLookup("idle");
+    if (!res.ok) {
+      toast.error(res.error);
+      setCustomerLookup("notfound");
+      return;
+    }
+    if (!res.customer) {
+      setCustomerLookup("notfound");
+      return;
+    }
+    applyCustomer(res.customer);
   };
 
   // Service selection
@@ -433,6 +484,7 @@ export function AddOrderForm({
     const payload = {
       branch_id: branchId,
       customer_id: selectedCustomerId,
+      customer_number: selectedCustomerNumber,
       customer_name: selectedCustomerId ? null : customerName.trim() || null,
       customer_phone: selectedCustomerId ? null : customerPhone.trim() || null,
       employee_id: employeeId,
@@ -491,6 +543,9 @@ export function AddOrderForm({
     setCustomerName("");
     setCustomerPhone("");
     setSelectedCustomerId(null);
+    setSelectedCustomerNumber(null);
+    setCustomerIdInput("");
+    setCustomerLookup("idle");
     setSearchResults([]);
     setShowSearchResults(false);
     setSelectedServiceId(null);
@@ -624,6 +679,108 @@ export function AddOrderForm({
             </CardTitle>
           </CardHeader>
           <CardContent className="grid gap-4">
+            {/* Returning customer: look up by Customer ID (number) */}
+            <div className="grid gap-1.5">
+              <Label htmlFor="customer-id">{o.customerId}</Label>
+              <div className="flex gap-2">
+                <Input
+                  id="customer-id"
+                  value={customerIdInput}
+                  onChange={(e) => {
+                    const v = e.target.value.replace(/\D/g, "").slice(0, 9);
+                    setCustomerIdInput(v);
+                    setCustomerLookup("idle");
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      handleLookupCustomer();
+                    }
+                  }}
+                  placeholder={o.customerIdPlaceholder}
+                  autoComplete="off"
+                  dir="ltr"
+                  className="font-mono text-start tabular-nums"
+                  disabled={!!selectedCustomerId}
+                />
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={handleLookupCustomer}
+                  disabled={
+                    !!selectedCustomerId ||
+                    customerLookup === "checking" ||
+                    customerIdInput.trim().length === 0
+                  }
+                >
+                  {customerLookup === "checking" ? (
+                    <Loader2 className="animate-spin" />
+                  ) : (
+                    <Search />
+                  )}
+                  {o.searchCustomer}
+                </Button>
+              </div>
+              {customerIdInput && (
+                <p className="text-muted-foreground text-xs">
+                  {o.customerNumberHint.replace(
+                    "{number}",
+                    customerIdInput.padStart(5, "0")
+                  )}
+                </p>
+              )}
+              {customerLookup === "checking" && (
+                <p className="text-muted-foreground flex items-center gap-1.5 text-xs">
+                  <Loader2 className="size-3.5 animate-spin" />
+                  {o.customerLookupSearching}
+                </p>
+              )}
+              {customerLookup === "found" && selectedCustomerId && (
+                <p className="text-success flex items-center gap-1.5 text-xs font-medium">
+                  <CheckCircle className="size-3.5" />
+                  {o.customerFound}
+                  {selectedCustomerNumber != null ? (
+                    <span dir="ltr" className="font-mono tabular-nums">
+                      #{formatCustomerNumber(selectedCustomerNumber)}
+                    </span>
+                  ) : null}
+                </p>
+              )}
+              {customerLookup === "notfound" && (
+                <div className="rounded-xl border border-destructive/30 bg-destructive/5 p-3 text-sm">
+                  <p className="text-destructive flex items-center gap-1.5 font-medium">
+                    <X className="size-3.5" />
+                    {o.customerNotFound}
+                  </p>
+                  <p className="text-muted-foreground mt-1 text-xs">
+                    {o.customerNotFoundCreateHint}
+                  </p>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="mt-2"
+                    onClick={() => {
+                      setCustomerIdInput("");
+                      setCustomerLookup("idle");
+                      document.getElementById("customer-name")?.focus();
+                    }}
+                  >
+                    <Plus className="size-3.5" />
+                    {o.customerCreateNew}
+                  </Button>
+                </div>
+              )}
+            </div>
+
+            <div className="flex items-center gap-3">
+              <Separator className="flex-1" />
+              <span className="text-muted-foreground shrink-0 text-xs">
+                {o.searchByNameOrPhone}
+              </span>
+              <Separator className="flex-1" />
+            </div>
+
             {/* Customer Name + Phone (auto-match existing or create new) */}
             <div className="grid gap-4 sm:grid-cols-2">
               <div>
@@ -719,7 +876,17 @@ export function AddOrderForm({
                     {(customerName.trim()[0] || "؟").toUpperCase()}
                   </span>
                   <div>
-                    <p className="font-medium">{customerName}</p>
+                    <p className="flex flex-wrap items-center gap-1.5 font-medium">
+                      {customerName}
+                      {selectedCustomerNumber != null ? (
+                        <span
+                          dir="ltr"
+                          className="text-muted-foreground font-mono text-xs tabular-nums"
+                        >
+                          #{formatCustomerNumber(selectedCustomerNumber)}
+                        </span>
+                      ) : null}
+                    </p>
                     {customerPhone && (
                       <p className="text-muted-foreground text-sm" dir="ltr">
                         {customerPhone}
@@ -733,6 +900,9 @@ export function AddOrderForm({
                   size="sm"
                   onClick={() => {
                     setSelectedCustomerId(null);
+                    setSelectedCustomerNumber(null);
+                    setCustomerIdInput("");
+                    setCustomerLookup("idle");
                     setCustomerName("");
                     setCustomerPhone("");
                   }}

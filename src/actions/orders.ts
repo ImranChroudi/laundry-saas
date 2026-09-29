@@ -7,6 +7,7 @@ import { assertBranchReadyForOrder } from "@/lib/attendance";
 import { adjustBranchCash } from "@/lib/cash";
 import { branchLocalDate } from "@/lib/dates";
 import { getDict } from "@/lib/i18n/get-dictionary";
+import { findCustomerMatchByPhone, normalizeMoroccanPhone } from "@/lib/phone";
 import { createClient } from "@/lib/supabase/server";
 import { createServiceClient } from "@/lib/supabase/service";
 import {
@@ -17,7 +18,13 @@ import {
 } from "@/lib/validators/branch-operations";
 
 export type OrderActionResult =
-  | { ok: true; orderId?: string; orderNumber?: number; changed?: boolean }
+  | {
+      ok: true;
+      orderId?: string;
+      orderNumber?: number;
+      customerNumber?: number;
+      changed?: boolean;
+    }
   | { ok: false; error: string };
 
 async function getBranchScope(): Promise<
@@ -60,21 +67,31 @@ function calculateTotal(subtotal: number, deliveryPrice: number): number {
 }
 
 /**
- * Resolve the customer for an order.
+ * Resolve the customer for an order (customer must belong to THIS branch).
  * - If a customer_id is provided, it is used as-is.
- * - Otherwise match by name + phone within the branch. When no match exists,
- *   a new customer row is created (auto-register walk-in customers).
+ * - If a customer_number is provided, it is looked up by number; when the
+ *   number is unknown the call FAILS (unknown numbers are NEVER auto-created —
+ *   a wrong Customer ID must not silently create a new customer).
+ * - Otherwise the phone (normalized to +212XXXXXX) is used to find an existing
+ *   customer of the branch — duplicates are returned, not re-created.
+ * - Only when nothing matched do we auto-register a new walk-in customer.
  */
 async function resolveCustomerId(
   supabase: Awaited<ReturnType<typeof createClient>>,
   branchId: string,
   input: {
     customer_id?: string | null;
+    customer_number?: number | null;
     customer_name?: string | null;
     customer_phone?: string | null;
   },
 ): Promise<
-  { ok: true; customerId: string | null } | { ok: false; error: string }
+  | {
+      ok: true;
+      customerId: string | null;
+      customerNumber?: number | null;
+    }
+  | { ok: false; error: string }
 > {
   const dict = await getDict();
 
@@ -82,40 +99,64 @@ async function resolveCustomerId(
     return { ok: true, customerId: input.customer_id };
   }
 
-  const name = input.customer_name?.trim();
-  const phone = input.customer_phone?.trim() ?? null;
-  if (!name) {
+  if (input.customer_number) {
+    const number = Number(input.customer_number);
+    if (!Number.isInteger(number) || number < 1) {
+      return { ok: false, error: dict.orders.customerNotFoundByNumber };
+    }
+    const { data: byNumber } = await supabase
+      .from("customers")
+      .select("id, customer_number")
+      .eq("branch_id", branchId)
+      .eq("customer_number", number)
+      .eq("is_deleted", false)
+      .maybeSingle();
+    if (!byNumber) {
+      return { ok: false, error: dict.orders.customerNotFoundByNumber };
+    }
+    return {
+      ok: true,
+      customerId: byNumber.id,
+      customerNumber: byNumber.customer_number,
+    };
+  }
+
+  const name = input.customer_name?.trim() ?? "";
+  const rawPhone = input.customer_phone?.trim() ?? null;
+  if (!name && !rawPhone) {
     return { ok: true, customerId: null };
   }
 
-  // Look for an existing (non-deleted) customer with the same name + phone.
+  const phone = rawPhone ? normalizeMoroccanPhone(rawPhone) ?? rawPhone : null;
+
+  // Prevent duplicates: the same (normalized) phone belongs to one customer.
   if (phone) {
-    const { data: match } = await supabase
+    const { data: candidates } = await supabase
       .from("customers")
-      .select("id")
+      .select("id, customer_number, phone")
       .eq("branch_id", branchId)
       .eq("is_deleted", false)
-      .eq("name", name)
-      .eq("phone", phone)
-      .maybeSingle();
-    if (match) return { ok: true, customerId: match.id };
-  } else {
-    const { data: match } = await supabase
-      .from("customers")
-      .select("id")
-      .eq("branch_id", branchId)
-      .eq("is_deleted", false)
-      .eq("name", name)
-      .is("phone", null)
-      .maybeSingle();
-    if (match) return { ok: true, customerId: match.id };
+      .not("phone", "is", null);
+    const existing = findCustomerMatchByPhone(candidates ?? [], phone);
+    if (existing) {
+      return {
+        ok: true,
+        customerId: existing.id,
+        customerNumber: existing.customer_number,
+      };
+    }
   }
 
-  // No match → create the customer.
+  // Creating a customer requires a name.
+  if (!name) {
+    return { ok: false, error: dict.orders.validation.customerRequired };
+  }
+
+  // No match → create the customer (customer_number is issued by the DB).
   const { data: created, error } = await supabase
     .from("customers")
     .insert({ branch_id: branchId, name, phone })
-    .select("id")
+    .select("id, customer_number")
     .single();
 
   if (error || !created) {
@@ -123,7 +164,11 @@ async function resolveCustomerId(
     return { ok: false, error: dict.orders.genericError };
   }
 
-  return { ok: true, customerId: created.id };
+  return {
+    ok: true,
+    customerId: created.id,
+    customerNumber: created.customer_number,
+  };
 }
 
 // ── Create ────────────────────────────────────────────────────────────────────
@@ -341,7 +386,12 @@ export async function createOrderAction(
 
   revalidatePath("/branch/orders");
   revalidatePath("/");
-  return { ok: true, orderId: order.id, orderNumber };
+  return {
+    ok: true,
+    orderId: order.id,
+    orderNumber,
+    customerNumber: customer.customerNumber ?? undefined,
+  };
 }
 
 // ── Update ────────────────────────────────────────────────────────────────────
@@ -827,17 +877,7 @@ export async function markOrderPaidAction(
   }
 
   // Log cash movement
-  const { error: logError } = await supabase.from("branch_cash_log").insert({
-    branch_id: scope.branchId,
-    amount: totalPrice,
-    note: "Order marked as paid",
-    created_by: scope.userId,
-    order_id: order.id,
-  });
-
-  if (logError) {
-    console.error("Cash log error:", logError);
-  }
+ 
 
   // Mark order as paid (use service client to bypass RLS)
   const { error } = await service

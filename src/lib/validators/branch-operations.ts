@@ -144,6 +144,7 @@ export function orderSchema(dict: Dict) {
   return z.object({
     branch_id: uuid,
     customer_id: uuid.optional().nullable(),
+    customer_number: z.number().int().positive().optional().nullable(),
     customer_name: z.string().trim().max(120, dict.branchDetail.nameMax).optional().nullable(),
     customer_phone: z.string().trim().max(30, dict.branchDetail.nameMax).optional().nullable().refine(
       (val) => !val || (val && /^\d{10,}$/.test(val.replace(/\D/g, ""))),

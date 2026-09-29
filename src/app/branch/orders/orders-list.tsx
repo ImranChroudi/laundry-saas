@@ -55,7 +55,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { formatMoney } from "@/lib/format";
+import { formatCustomerNumber, formatMoney } from "@/lib/format";
 import type { Dict } from "@/lib/i18n/dictionaries";
 import {
   readNotifyPref,
@@ -96,7 +96,7 @@ type Order = {
   updated_at: string | null;
   completed_at: string | null;
   customer_warned_at: string | null;
-  customers: { name: string; phone: string | null } | null;
+  customers: { name: string; phone: string | null; customer_number: number } | null;
   employees: { name: string } | null;
   order_items: OrderItem[] | null;
   is_old: boolean;
@@ -622,8 +622,16 @@ export function OrdersList({
                           <span className="font-mono text-2xl font-bold tabular-nums leading-none">
                             #{order.order_number}
                           </span>
-                          <p className="mt-1.5 text-base font-semibold leading-snug break-words">
+                          <p className="mt-1.5 flex flex-wrap items-center gap-1.5 text-base font-semibold leading-snug break-words">
                             {order.customers ? order.customers.name : o.customerIdRequired}
+                            {order.customers?.customer_number != null && (
+                              <span
+                                dir="ltr"
+                                className="text-muted-foreground font-mono text-xs font-normal tabular-nums"
+                              >
+                                #{formatCustomerNumber(order.customers.customer_number)}
+                              </span>
+                            )}
                           </p>
                           {phone ? (
                             <p
@@ -1241,8 +1249,16 @@ function OrderDetailContent({
           </Badge>
         </DialogTitle>
         <div>
-          <p className="font-medium">
+          <p className="flex flex-wrap items-center gap-1.5 font-medium">
             {order.customers ? order.customers.name : o.customerIdRequired}
+            {order.customers?.customer_number != null && (
+              <span
+                dir="ltr"
+                className="text-muted-foreground font-mono text-xs tabular-nums"
+              >
+                #{formatCustomerNumber(order.customers.customer_number)}
+              </span>
+            )}
           </p>
           <p className="text-muted-foreground flex items-center gap-1 text-xs">
             <CalendarDays className="size-3.5" />

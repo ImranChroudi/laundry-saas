@@ -19,6 +19,7 @@ export default async function CustomersPage() {
     branch_id: string;
     name: string;
     phone: string | null;
+    customer_number: number;
     created_at: string;
     deleted_at: string | null;
   }[] = [];
@@ -27,7 +28,7 @@ export default async function CustomersPage() {
     const supabase = await createClient();
     const { data } = await supabase
       .from("customers")
-      .select("id, branch_id, name, phone, created_at, deleted_at")
+      .select("id, branch_id, name, phone, customer_number, created_at, deleted_at")
       .eq("branch_id", session.branch.id)
       .order("created_at", { ascending: false });
     customers = data ?? [];

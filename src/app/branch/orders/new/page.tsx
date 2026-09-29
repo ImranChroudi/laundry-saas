@@ -78,7 +78,7 @@ export default async function NewOrderPage({
   // Fetch branch customers for search
   const { data: customers } = await supabase
     .from("customers")
-    .select("id, name, phone")
+    .select("id, name, phone, customer_number")
     .eq("branch_id", branchId)
     .eq("is_deleted", false)
     .order("name");

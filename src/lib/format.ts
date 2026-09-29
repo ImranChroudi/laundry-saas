@@ -23,3 +23,14 @@ export function formatTime(dict: Dict, iso: string | null): string {
     return iso;
   }
 }
+
+/**
+ * 5-digit zero-padded customer number for display (e.g. 1000 -> "01000").
+ * The DB value stays numeric; padding is presentation only.
+ */
+export function formatCustomerNumber(
+  customerNumber: number | null | undefined
+): string {
+  if (customerNumber == null) return "";
+  return String(customerNumber).padStart(5, "0");
+}

@@ -1,3 +1,5 @@
+export { normalizeMoroccanPhone } from "@/lib/phone";
+
 export type NotifyMethod = "whatsapp" | "sms";
 
 export const NOTIFY_BRAND = "مصبة";
@@ -23,27 +25,11 @@ export function saveNotifyPref(
   else window.localStorage.removeItem(prefKey(employeeId));
 }
 
-/** Turn a Moroccan phone into +212XXXXXX form, or null when invalid. */
-export function normalizeMoroccanPhone(phone: string | null | undefined): string | null {
-  if (!phone) return null;
-  let digits = phone.replace(/[^\d+]/g, "");
-  if (digits.startsWith("00")) digits = `+${digits.slice(2)}`;
-  if (digits.startsWith("+")) digits = digits.slice(1);
 
-  let national: string | null = null;
-  if (digits.startsWith("212")) {
-    national = digits.slice(3);
-  } else if (/^0[67]/.test(digits)) {
-    national = digits.slice(1);
-  } else if (/^[67]/.test(digits)) {
-    national = digits;
-  }
 
-  if (national && /^[67]\d{8}$/.test(national)) {
-    return `+212${national}`;
-  }
-  return null;
-}
+
+
+
 
 function formatDh(amount: number): string {
   try {
