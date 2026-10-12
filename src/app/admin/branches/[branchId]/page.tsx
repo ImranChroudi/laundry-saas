@@ -106,6 +106,7 @@ export default async function BranchDetailPage({
       .maybeSingle(),
   ]);
 
+
   if (branchError || !branch) {
     if (branchError) {
       console.error(
@@ -181,12 +182,14 @@ export default async function BranchDetailPage({
     (row) => row.date === yesterday
   );
 
+  console.log(servicesResult.data)
+
   return (
     <BranchDetailBoard
       dict={dict}
       branch={branch}
       employees={employeesResult.data ?? []}
-      services={servicesResult.data ?? []}
+      services={servicesResult?.data ?? []}
       expenses={expensesResult.data ?? []}
       logs={logsResult.data ?? []}
       orders={(ordersResult.data ?? []) as RecentOrderRow[]}

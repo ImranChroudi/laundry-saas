@@ -94,6 +94,8 @@ export function BranchDetailBoard({
 }) {
   const d = dict.branchDetail;
 
+  console.log("services : " , services)
+
   const [activeTab, setActiveTab] = useState("cash");
 
   const tabOptions = [

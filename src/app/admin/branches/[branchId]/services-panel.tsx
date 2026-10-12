@@ -60,6 +60,8 @@ export function ServicesPanel({
   branchId: string;
   services: ServiceRow[];
 }) {
+
+  console.log("services panel" , services);
   const router = useRouter();
   const [pending, startTransition] = useTransition();
 
@@ -74,7 +76,6 @@ export function ServicesPanel({
   );
 
   const { setPage, pageCount, safePage, visible } = usePagedRows(rows, PAGE_SIZE);
-
   const serviceInitialValues = useMemo<DefaultValues<ServiceValues>>(
     () =>
       editing
@@ -137,7 +138,7 @@ export function ServicesPanel({
             </Button>
           </div>
         }
-        empty={services.length === 0}
+        empty={services?.length === 0}
         emptyState={
           <div className="grid place-items-center gap-3 py-12 text-center">
             <CheckCircle2 className="text-muted-foreground size-8" />
@@ -271,6 +272,54 @@ export function ServicesPanel({
           ))}
         </div>
       </CrudPanel>
+       {/* Mobile / tablet < md: cards */}
+        <div className="grid gap-3 md:hidden">
+          {visible.map((s) => (
+            <div key={s.id} className="rounded-lg border p-4 shadow-sm">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-medium">{s.name}</span>
+                {s.is_deleted ? (
+                  <Badge variant="destructive">{dict.branches.deleted}</Badge>
+                ) : (
+                  <Badge variant="default">{dict.branches.active}</Badge>
+                )}
+              </div>
+              <dl className="text-muted-foreground mt-2 grid gap-1 text-sm">
+                <div className="flex items-center gap-2">
+                  <dd className="ms-0 font-medium" dir="ltr">
+                    {formatMoney(dict, s.price)}
+                  </dd>
+                </div>
+                {s.has_serial ? (
+                  <div dir="ltr" className="font-mono text-xs">
+                    {s.serial_number || "—"}
+                  </div>
+                ) : null}
+              </dl>
+              <div className="mt-3 flex justify-end">
+                <ServiceRowActions
+                  dict={dict}
+                  service={s}
+                  onEdit={() => {
+                    setEditing(s);
+                    setFormOpen(true);
+                  }}
+                  onDelete={() => setToDelete(s)}
+                  onRestore={() =>
+                    run(
+                      () =>
+                        restoreServiceAction({
+                          id: s.id,
+                          branch_id: branchId,
+                        }),
+                      dict.branchDetail.serviceRestored
+                    )
+                  }
+                />
+              </div>
+            </div>
+          ))}
+        </div>
 
       <RowFormDialog<ServiceValues>
         dict={dict}
