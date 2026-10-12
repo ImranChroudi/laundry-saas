@@ -1110,7 +1110,6 @@ export function OrdersList({
               </div>
             </div>
           ) : null}
-
           <AlertDialogFooter className="flex-row gap-2 sm:flex-row sm:justify-end">
             <AlertDialogCancel disabled={sendingSms}>{o.cancel}</AlertDialogCancel>
             <AlertDialogAction
