@@ -935,7 +935,7 @@ export function AddOrderForm({
               {services.length === 0 ? (
                 <p className="text-muted-foreground text-sm">{o.noServicesAvailable}</p>
               ) : (
-                <div className="overflow-x-auto pb-2">
+                <div className="flex-wrap pb-2">
                   <div className="flex gap-2 mt-2 min-w-max" style={{ minWidth: 'max-content' }}>
                     {services.map((service) => {
                     const isSelected = selectedServiceId === service.id;
