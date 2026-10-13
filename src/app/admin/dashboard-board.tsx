@@ -298,6 +298,7 @@ export function DashboardBoard({
           </div>
         )}
       </section>
+      
 
       {/* نظرة عامة */}
       {!loading && report ? (

@@ -48,6 +48,7 @@ import { CrudPanel } from "./crud-panel";
 import { RowFormDialog } from "./row-form-dialog";
 import type { ServiceRow } from "./types";
 import { usePagedRows } from "./use-paged-rows";
+import { cn } from "cn";
 
 const PAGE_SIZE = 8;
 
@@ -113,6 +114,7 @@ export function ServicesPanel({
 
   return (
     <>
+   
       <CrudPanel
         dict={dict}
         toolbar={
