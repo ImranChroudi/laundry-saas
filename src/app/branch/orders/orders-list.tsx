@@ -1,7 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import {
   Search,
   Loader2,
@@ -24,11 +23,16 @@ import {
   TriangleAlert,
   FilterX,
   UserRound,
-  Banknote,
   ShoppingBasket,
   Settings2,
 } from "lucide-react";
-import { useState, useMemo, useTransition } from "react";
+import {
+  useState,
+  useEffect,
+  useRef,
+  useCallback,
+  useTransition,
+} from "react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -55,6 +59,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { cn } from "@/lib/utils";
 import { formatCustomerNumber, formatMoney } from "@/lib/format";
 import type { Dict } from "@/lib/i18n/dictionaries";
 import {
@@ -66,42 +71,15 @@ import {
 } from "@/lib/order-notification";
 
 import {
+  listOrdersAction,
   markOrderFinishedAction,
-  markOrderPaidAction,
   warnCustomerAction,
+  type OrderListItem as Order,
+  type OrdersFilters,
+  type OrdersListResult,
 } from "@/actions/orders";
 
-type OrderItem = {
-  id: string;
-  service_name: string;
-  unit_price: number;
-  quantity: number;
-  serial_number: number | null;
-  basket_numbers: string[] | null;
-};
-
-type Order = {
-  id: string;
-  order_number: number;
-  customer_id: string | null;
-  status: string;
-  paid: boolean;
-  payment_method: string | null;
-  subtotal: number;
-  total_price: number;
-  delivery: boolean;
-  delivery_price: number;
-  delivery_address: string | null;
-  created_at: string;
-  updated_at: string | null;
-  completed_at: string | null;
-  customer_warned_at: string | null;
-  customers: { name: string; phone: string | null; customer_number: number } | null;
-  employees: { name: string } | null;
-  order_items: OrderItem[] | null;
-  is_old: boolean;
-  days_old: number;
-};
+type OrdersData = Extract<OrdersListResult, { ok: true }>;
 
 const STATUS_VARIANTS: Record<string, "success" | "info" | "warning" | "destructive" | "outline"> = {
   pending: "warning",
@@ -116,12 +94,6 @@ function orderIsFinished(status: string) {
 
 function regularizePhone(phone: string): string {
   return phone.replace(/\s+/g, "").replace(/^\+/, "");
-}
-
-function dateKey(iso: string): string {
-  const d = new Date(iso);
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
 function formatDateTime(dict: Dict, iso: string | null): string {
@@ -146,23 +118,31 @@ function storageWarningAmount(days: number): number {
   return additionalPeriods * 10;
 }
 
+function useDebouncedValue<T>(value: T, delay = 350): T {
+  const [debounced, setDebounced] = useState(value);
+  useEffect(() => {
+    const t = setTimeout(() => setDebounced(value), delay);
+    return () => clearTimeout(t);
+  }, [value, delay]);
+  return debounced;
+}
+
 export function OrdersList({
   dict,
-  orders,
+  initialData,
   branchId,
   employeeId,
   employeePhones,
   canAddOrder,
 }: {
   dict: Dict;
-  orders: Order[];
+  initialData: OrdersData;
   branchId: string;
   employeeId: string;
   employeePhones: Record<string, string | null>;
   canAddOrder: boolean;
 }) {
   const o = dict.orders;
-  const router = useRouter();
 
   const handleAddOrderClick = (e: { preventDefault: () => void }) => {
     if (!canAddOrder) {
@@ -171,15 +151,60 @@ export function OrdersList({
     }
   };
 
-  const [customerQuery, setCustomerQuery] = useState("");
-  const [orderNumberQuery, setOrderNumberQuery] = useState("");
-  const [basketQuery, setBasketQuery] = useState("");
-  const [serialQuery, setSerialQuery] = useState("");
-  const [dateFrom, setDateFrom] = useState("");
-  const [dateTo, setDateTo] = useState("");
-  const [oldOnly, setOldOnly] = useState(false);
-  const [deliveryOnly, setDeliveryOnly] = useState(false);
+  // ── Server-driven list state ──
+  const [data, setData] = useState<OrdersData>(initialData);
+  const [loading, setLoading] = useState(false);
+  const [currentPage, setCurrentPage] = useState(initialData.page);
+  const [filters, setFilters] = useState<OrdersFilters>({});
+  const debouncedFilters = useDebouncedValue(filters);
 
+  const updateFilter = <K extends keyof OrdersFilters>(
+    key: K,
+    value: OrdersFilters[K]
+  ) => setFilters((f) => ({ ...f, [key]: value }));
+
+  const hasActiveFilters = Object.entries(filters).some(
+    ([key, v]) => key !== "page" && v !== undefined && v !== "" && v !== false
+  );
+  const resetFilters = () => setFilters({});
+
+  const requestId = useRef(0);
+  const isFirstRun = useRef(true);
+  const lastFilters = useRef(debouncedFilters);
+
+  const load = useCallback(async (f: OrdersFilters, page: number) => {
+    const id = ++requestId.current;
+    setLoading(true);
+    const res = await listOrdersAction({ ...f, page });
+    if (id !== requestId.current) return; // a newer request superseded this one
+    setLoading(false);
+    if (!res.ok) {
+      toast.error(res.error);
+      return;
+    }
+    setData(res);
+    setCurrentPage(res.page);
+  }, []);
+
+  useEffect(() => {
+    if (isFirstRun.current) {
+      isFirstRun.current = false;
+      return; // initial data comes from the server
+    }
+    // Filters changed -> go back to page 1 (the page change triggers the fetch)
+    if (lastFilters.current !== debouncedFilters) {
+      lastFilters.current = debouncedFilters;
+      if (currentPage !== 1) {
+        setCurrentPage(1);
+        return;
+      }
+    }
+    void load(debouncedFilters, currentPage);
+  }, [debouncedFilters, currentPage, load]);
+
+  const reload = () => load(debouncedFilters, currentPage);
+
+  // ── Dialog / action state ──
   const [detailOrder, setDetailOrder] = useState<Order | null>(null);
   const [toWarn, setToWarn] = useState<Order | null>(null);
   const [warning, setWarning] = useState(false);
@@ -191,80 +216,8 @@ export function OrdersList({
   const [toSms, setToSms] = useState<Order | null>(null);
   const [sendingSms, setSendingSms] = useState(false);
   const [warnSms, setWarnSms] = useState(false);
-  const [payingId, setPayingId] = useState<string | null>(null);
-  const [currentPage, setCurrentPage] = useState(1);
   const [prefOpen, setPrefOpen] = useState(false);
-  const itemsPerPage = 10;
   const startTransition = useTransition()[1];
-
-  const hasActiveFilters =
-    customerQuery.trim() !== "" ||
-    orderNumberQuery.trim() !== "" ||
-    basketQuery.trim() !== "" ||
-    serialQuery.trim() !== "" ||
-    dateFrom !== "" ||
-    dateTo !== "" ||
-    oldOnly ||
-    deliveryOnly;
-
-  const resetFilters = () => {
-    setCustomerQuery("");
-    setOrderNumberQuery("");
-    setBasketQuery("");
-    setSerialQuery("");
-    setDateFrom("");
-    setDateTo("");
-    setOldOnly(false);
-    setDeliveryOnly(false);
-    setCurrentPage(1);
-  };
-
-  const filteredOrders = useMemo(() => {
-    const q = customerQuery.trim().toLowerCase();
-    const numQ = orderNumberQuery.trim();
-    const basketQ = basketQuery.trim();
-    const serialQ = serialQuery.trim().toLowerCase();
-    return orders.filter((order) => {
-      if (numQ && !order.order_number.toString().includes(numQ)) return false;
-
-      if (basketQ) {
-        const hit = (order.order_items ?? []).some((item) =>
-          (item.basket_numbers ?? []).some((b) => b.includes(basketQ))
-        );
-        if (!hit) return false;
-      }
-
-      if (serialQ) {
-        const hit = (order.order_items ?? []).some((item) =>
-          item.serial_number != null && item.serial_number.toString().toLowerCase().includes(serialQ)
-        );
-        if (!hit) return false;
-      }
-
-      if (q) {
-        const name = order.customers?.name.toLowerCase() ?? "";
-        const phone = order.customers?.phone?.toLowerCase() ?? "";
-        if (!name.includes(q) && !phone.includes(q)) return false;
-      }
-
-      if (dateFrom && dateKey(order.created_at) < dateFrom) return false;
-      if (dateTo && dateKey(order.created_at) > dateTo) return false;
-
-      if (oldOnly && !order.is_old) return false;
-      if (deliveryOnly && !order.delivery) return false;
-      return true;
-    });
-  }, [orders, customerQuery, orderNumberQuery, basketQuery, serialQuery, dateFrom, dateTo, oldOnly, deliveryOnly]);
-
-  const totalPages = Math.max(1, Math.ceil(filteredOrders.length / itemsPerPage));
-  const paginatedOrders = useMemo(
-    () =>
-      filteredOrders.slice(
-        (currentPage - 1) * itemsPerPage,
-        currentPage * itemsPerPage
-      ),
-    [filteredOrders, currentPage]
-  );
 
   const handleMarkFinished = (order: Order) => {
     startTransition(async () => {
@@ -283,26 +236,7 @@ export function OrdersList({
       toast.success(o.finishedSuccess);
       setDetailOrder(null);
       setToFinish(null);
-      router.refresh();
-    });
-  };
-
-  const handleMarkPaid = (orderId: string) => {
-    startTransition(async () => {
-      setPayingId(orderId);
-      const result = await markOrderPaidAction({
-        id: orderId,
-        branch_id: branchId,
-      });
-      setPayingId(null);
-
-      if (!result.ok) {
-        toast.error(result.error);
-        return;
-      }
-
-      toast.success(o.markPaidSuccess);
-      router.refresh();
+      await reload();
     });
   };
 
@@ -324,7 +258,7 @@ export function OrdersList({
 
       toast.success(o.warnRecorded);
       setToWarn(null);
-      router.refresh();
+      await reload();
     });
   };
 
@@ -355,7 +289,7 @@ export function OrdersList({
       setWarning(false);
       toast.success(o.warnSentWhatsApp);
       setToWarn(null);
-      router.refresh();
+      await reload();
     });
   };
 
@@ -378,7 +312,7 @@ export function OrdersList({
         toast.success(o.warnSentSms);
         setWarnSms(false);
         setToWarn(null);
-        router.refresh();
+        await reload();
       } finally {
         setWarning(false);
       }
@@ -435,10 +369,11 @@ export function OrdersList({
             variant="outline"
             size="sm"
             className="text-muted-foreground"
-            onClick={() => router.refresh()}
+            onClick={() => void reload()}
+            disabled={loading}
             title={o.refresh}
           >
-            <RefreshCw />
+            {loading ? <Loader2 className="animate-spin" /> : <RefreshCw />}
             <span className="hidden sm:inline">{o.refresh}</span>
           </Button>
           <Button
@@ -460,7 +395,7 @@ export function OrdersList({
         </div>
       </div>
 
-      {orders.length === 0 ? (
+      {data.total === 0 && !hasActiveFilters && !loading ? (
         <Card>
           <EmptyState
             icon={ShoppingBag}
@@ -481,15 +416,13 @@ export function OrdersList({
           <CardContent className="space-y-4">
             <div className="grid gap-3 rounded-xl border bg-muted/30 p-3">
               <div className="flex flex-wrap items-center gap-2">
+                {/* One input: customer name, phone or customer number */}
                 <div className="relative min-w-40 flex-1">
                   <Search className="text-muted-foreground absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2" />
                   <Input
                     placeholder={o.searchPlaceholder}
-                    value={customerQuery}
-                    onChange={(e) => {
-                      setCustomerQuery(e.target.value);
-                      setCurrentPage(1);
-                    }}
+                    value={filters.search ?? ""}
+                    onChange={(e) => updateFilter("search", e.target.value)}
                     className="h-9 bg-background/40 ps-9"
                   />
                 </div>
@@ -497,29 +430,20 @@ export function OrdersList({
                   type="number"
                   inputMode="numeric"
                   placeholder={o.orderNumberFilter}
-                  value={orderNumberQuery}
-                  onChange={(e) => {
-                    setOrderNumberQuery(e.target.value);
-                    setCurrentPage(1);
-                  }}
+                  value={filters.orderNumber ?? ""}
+                  onChange={(e) => updateFilter("orderNumber", e.target.value)}
                   className="h-9 w-full sm:w-40"
                 />
                 <Input
                   placeholder={o.basketFilter}
-                  value={basketQuery}
-                  onChange={(e) => {
-                    setBasketQuery(e.target.value);
-                    setCurrentPage(1);
-                  }}
+                  value={filters.basket ?? ""}
+                  onChange={(e) => updateFilter("basket", e.target.value)}
                   className="h-9 w-full sm:w-40"
                 />
                 <Input
                   placeholder={o.serialFilter}
-                  value={serialQuery}
-                  onChange={(e) => {
-                    setSerialQuery(e.target.value);
-                    setCurrentPage(1);
-                  }}
+                  value={filters.serial ?? ""}
+                  onChange={(e) => updateFilter("serial", e.target.value)}
                   className="h-9 w-full sm:w-40"
                 />
               </div>
@@ -528,11 +452,8 @@ export function OrdersList({
                   <label className="text-muted-foreground text-xs">{o.dateFrom}</label>
                   <Input
                     type="date"
-                    value={dateFrom}
-                    onChange={(e) => {
-                      setDateFrom(e.target.value);
-                      setCurrentPage(1);
-                    }}
+                    value={filters.dateFrom ?? ""}
+                    onChange={(e) => updateFilter("dateFrom", e.target.value)}
                     className="h-9 w-40"
                   />
                 </div>
@@ -540,34 +461,25 @@ export function OrdersList({
                   <label className="text-muted-foreground text-xs">{o.dateTo}</label>
                   <Input
                     type="date"
-                    value={dateTo}
-                    onChange={(e) => {
-                      setDateTo(e.target.value);
-                      setCurrentPage(1);
-                    }}
+                    value={filters.dateTo ?? ""}
+                    onChange={(e) => updateFilter("dateTo", e.target.value)}
                     className="h-9 w-40"
                   />
                 </div>
                 <Button
-                  variant={oldOnly ? "default" : "outline"}
+                  variant={filters.oldOnly ? "default" : "outline"}
                   size="sm"
                   className="h-9"
-                  onClick={() => {
-                    setOldOnly((v) => !v);
-                    setCurrentPage(1);
-                  }}
+                  onClick={() => updateFilter("oldOnly", !filters.oldOnly)}
                 >
                   <ListFilter />
                   {o.oldFilter}
                 </Button>
                 <Button
-                  variant={deliveryOnly ? "default" : "outline"}
+                  variant={filters.deliveryOnly ? "default" : "outline"}
                   size="sm"
                   className="h-9"
-                  onClick={() => {
-                    setDeliveryOnly((v) => !v);
-                    setCurrentPage(1);
-                  }}
+                  onClick={() => updateFilter("deliveryOnly", !filters.deliveryOnly)}
                 >
                   <Truck />
                   {o.deliveryOnlyFilter}
@@ -586,15 +498,20 @@ export function OrdersList({
               </div>
             </div>
 
-            {filteredOrders.length === 0 ? (
+            {data.orders.length === 0 && !loading ? (
               <EmptyState
                 icon={hasActiveFilters ? Search : Receipt}
                 title={o.noResults}
                 className="py-10"
               />
             ) : (
-              <div className="grid gap-2.5">
-                {paginatedOrders.map((order) => {
+              <div
+                className={cn(
+                  "grid gap-2.5",
+                  loading && "opacity-60 transition-opacity"
+                )}
+              >
+                {data.orders.map((order) => {
                   const statusVariant =
                     STATUS_VARIANTS[order.status] ?? "outline";
                   const statusLabel =
@@ -815,27 +732,29 @@ export function OrdersList({
               </div>
             )}
 
-            {totalPages > 1 ? (
+            {data.totalPages > 1 ? (
               <div className="flex items-center justify-between">
                 <p className="text-muted-foreground text-sm">
                   {o.pageOf
                     .replace("{current}", currentPage.toString())
-                    .replace("{total}", totalPages.toString())}
+                    .replace("{total}", data.totalPages.toString())}
                 </p>
                 <div className="flex gap-2">
                   <Button
                     variant="outline"
                     size="icon"
                     onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                    disabled={currentPage === 1}
+                    disabled={currentPage === 1 || loading}
                   >
                     <ChevronRight />
                   </Button>
                   <Button
                     variant="outline"
                     size="icon"
-                    onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-                    disabled={currentPage === totalPages}
+                    onClick={() =>
+                      setCurrentPage((p) => Math.min(data.totalPages, p + 1))
+                    }
+                    disabled={currentPage >= data.totalPages || loading}
                   >
                     <ChevronLeft />
                   </Button>

@@ -171,6 +171,214 @@ async function resolveCustomerId(
   };
 }
 
+// ── List (server-side filtering + pagination) ────────────────────────────────
+
+export type OrderListItem = {
+  id: string;
+  order_number: number;
+  customer_id: string | null;
+  status: string;
+  paid: boolean;
+  payment_method: string | null;
+  subtotal: number;
+  total_price: number;
+  delivery: boolean;
+  delivery_price: number;
+  delivery_address: string | null;
+  created_at: string;
+  updated_at: string | null;
+  completed_at: string | null;
+  customer_warned_at: string | null;
+  customers: {
+    name: string;
+    phone: string | null;
+    customer_number: number;
+  } | null;
+  employees: { name: string } | null;
+  order_items: Array<{
+    id: string;
+    service_name: string;
+    unit_price: number;
+    quantity: number;
+    serial_number: number | null;
+    basket_numbers: string[] | null;
+  }> | null;
+  is_old: boolean;
+  days_old: number;
+};
+
+export type OrdersFilters = {
+  search?: string; // customer name, phone OR customer number
+  orderNumber?: string;
+  basket?: string;
+  serial?: string;
+  dateFrom?: string; // YYYY-MM-DD
+  dateTo?: string; // YYYY-MM-DD
+  oldOnly?: boolean;
+  deliveryOnly?: boolean;
+  page?: number;
+};
+
+export type OrdersListResult =
+  | {
+      ok: true;
+      orders: OrderListItem[];
+      total: number;
+      page: number;
+      totalPages: number;
+    }
+  | { ok: false; error: string };
+
+const ORDERS_PAGE_SIZE = 10;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+// Strip characters that would break PostgREST's .or() / ilike syntax.
+function sanitizeSearch(value: string): string {
+  return value.replace(/[,()%*\\]/g, " ").trim();
+}
+
+function emptyPage(page = 1): OrdersListResult {
+  return { ok: true, orders: [], total: 0, page, totalPages: 1 };
+}
+
+export async function listOrdersAction(
+  filters: OrdersFilters = {},
+): Promise<OrdersListResult> {
+  const dict = await getDict();
+  const session = await requireBranch();
+  if (!session.branch) {
+    return { ok: false, error: dict.orders.unauthorized };
+  }
+  const branchId = session.branch.id;
+  const supabase = await createClient();
+
+  const page = Math.max(1, Math.floor(Number(filters.page) || 1));
+  const from = (page - 1) * ORDERS_PAGE_SIZE;
+  const to = from + ORDERS_PAGE_SIZE - 1;
+
+  // ── 1. Customer search: name / phone / customer number (one input) ──
+  let customerIds: string[] | null = null;
+  const search = sanitizeSearch(filters.search ?? "");
+  if (search) {
+    const conditions = [`name.ilike.%${search}%`, `phone.ilike.%${search}%`];
+    // customer_number is an integer, so it can only be matched exactly.
+    const asNumber = search.replace(/^#/, "");
+    if (/^\d+$/.test(asNumber)) {
+      conditions.push(`customer_number.eq.${Number(asNumber)}`);
+    }
+
+    const { data: matches, error } = await supabase
+      .from("customers")
+      .select("id")
+      .eq("branch_id", branchId)
+      .eq("is_deleted", false)
+      .or(conditions.join(","))
+      .limit(200);
+
+    if (error) return { ok: false, error: dict.orders.genericError };
+    customerIds = (matches ?? []).map((c) => c.id);
+    if (customerIds.length === 0) return emptyPage(page);
+  }
+
+  // ── 2. Basket / serial search (both live on order_items) ──
+  let itemOrderIds: string[] | null = null;
+  const basket = (filters.basket ?? "").trim();
+  const serial = (filters.serial ?? "").trim();
+  if (basket || serial) {
+    let itemsQuery = supabase.from("order_items").select("order_id");
+    if (basket) itemsQuery = itemsQuery.contains("basket_numbers", [basket]);
+    if (serial) {
+      if (!/^\d+$/.test(serial)) return emptyPage(page);
+      itemsQuery = itemsQuery.eq("serial_number", Number(serial));
+    }
+    const { data: items, error } = await itemsQuery.limit(500);
+    if (error) return { ok: false, error: dict.orders.genericError };
+    itemOrderIds = [...new Set((items ?? []).map((i) => i.order_id))];
+    if (itemOrderIds.length === 0) return emptyPage(page);
+  }
+
+  // ── 3. Main query ──
+  let query = supabase
+    .from("orders")
+    .select(
+      `
+      id, order_number, customer_id, status, paid, payment_method,
+      subtotal, total_price, delivery, delivery_price, delivery_address,
+      created_at, updated_at, completed_at, customer_warned_at,
+      customers (name, phone, customer_number),
+      employees (name),
+      order_items (
+        id, service_name, unit_price, quantity, serial_number, basket_numbers
+      )
+    `,
+      { count: "exact" },
+    )
+    .eq("branch_id", branchId)
+    .eq("is_deleted", false)
+    .neq("status", "completed")
+    .neq("status", "cancelled");
+
+  if (customerIds) query = query.in("customer_id", customerIds);
+  if (itemOrderIds) query = query.in("id", itemOrderIds);
+
+  const orderNumber = (filters.orderNumber ?? "").trim();
+  if (orderNumber) {
+    if (!/^\d+$/.test(orderNumber)) return emptyPage(page);
+    query = query.eq("order_number", Number(orderNumber));
+  }
+
+  if (filters.dateFrom) {
+    query = query.gte("created_at", `${filters.dateFrom}T00:00:00`);
+  }
+  if (filters.dateTo) {
+    query = query.lte("created_at", `${filters.dateTo}T23:59:59.999`);
+  }
+  if (filters.oldOnly) {
+    query = query.lt(
+      "created_at",
+      new Date(Date.now() - 30 * DAY_MS).toISOString(),
+    );
+  }
+  if (filters.deliveryOnly) {
+    query = query.eq("delivery", true);
+  }
+
+  const { data, count, error } = await query
+    .order("created_at", { ascending: false })
+    .range(from, to);
+
+  if (error) {
+    // Requested page is past the end (e.g. the last order of the last page was
+    // just finished) -> fall back to the previous page.
+    if (error.code === "PGRST103" && page > 1) {
+      return listOrdersAction({ ...filters, page: page - 1 });
+    }
+    console.error("List orders error:", error);
+    return { ok: false, error: dict.orders.genericError };
+  }
+
+  const now = Date.now();
+  const orders = (
+    (data ?? []) as unknown as Omit<OrderListItem, "is_old" | "days_old">[]
+  ).map((order) => {
+    const age = now - new Date(order.created_at).getTime();
+    return {
+      ...order,
+      is_old: age > 30 * DAY_MS,
+      days_old: Math.max(1, Math.floor(age / DAY_MS)),
+    };
+  });
+
+  const total = count ?? 0;
+  return {
+    ok: true,
+    orders,
+    total,
+    page,
+    totalPages: Math.max(1, Math.ceil(total / ORDERS_PAGE_SIZE)),
+  };
+}
+
 // ── Create ────────────────────────────────────────────────────────────────────
 
 export async function createOrderAction(
@@ -334,10 +542,8 @@ export async function createOrderAction(
     }
   }
 
-
-
   // Update service serial numbers for services that have serial numbers
-    // Increase serial_number by 1 for each service used in this order
+  // Increase serial_number by 1 for each service used in this order
   const serviceIdsWithSerial = new Set(
     parsed.data.items
       .filter((item) => item.serial_number != null)
@@ -361,7 +567,7 @@ export async function createOrderAction(
 
     const { error: serialError } = await supabase
       .from("services")
-      .update({ serial_number : nextSerial.toString() })
+      .update({ serial_number: nextSerial.toString() })
       .eq("id", serviceId)
       .eq("branch_id", scope.branchId);
 
@@ -529,9 +735,6 @@ export async function updateOrderAction(
     }
   }
 
-  // Update service serial numbers for services that have serial numbers
- 
-
   // Handle cash delta
   const cashDelta = newContribution - oldContribution;
 
@@ -552,15 +755,13 @@ export async function updateOrderAction(
       note = "Order total decreased";
 
     // Log cash movement
-    const { error: logError } = await supabase
-      .from("branch_cash_log")
-      .insert({
-        branch_id: scope.branchId,
-        amount: cashDelta,
-        note,
-        created_by: scope.userId,
-        order_id: parsed.data.id,
-      });
+    const { error: logError } = await supabase.from("branch_cash_log").insert({
+      branch_id: scope.branchId,
+      amount: cashDelta,
+      note,
+      created_by: scope.userId,
+      order_id: parsed.data.id,
+    });
 
     if (logError) {
       console.error("Cash log error:", logError);
@@ -875,9 +1076,6 @@ export async function markOrderPaidAction(
   if (!cash.ok) {
     return { ok: false, error: dict.orders.genericError };
   }
-
-  // Log cash movement
- 
 
   // Mark order as paid (use service client to bypass RLS)
   const { error } = await service
