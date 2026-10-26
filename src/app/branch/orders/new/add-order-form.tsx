@@ -336,7 +336,7 @@ export function AddOrderForm({
       if (service.has_serial) {
         // Use the service's serial_number from database as starting point,
         // then increment based on items already added for this service
-        const serviceBaseSerial = service.serial_number ? parseInt(service.serial_number) : 0;
+        const serviceBaseSerial = service.serial_number ? Number(service.serial_number) : 0;
         const currentOrderSerial = itemsSerialCounters[serviceId] || 0;
         const nextSerial = Math.max(serviceBaseSerial, currentOrderSerial) + 1;
         setSerialNumber(nextSerial);
@@ -978,7 +978,7 @@ export function AddOrderForm({
                     min="1"
                     value={quantity}
                     onChange={(e) => {
-                      setQuantity(parseInt(e.target.value) || 1);
+                      setQuantity(Number(e.target.value) || 1);
                       setValidationErrors((prev) => ({ ...prev, quantity: "" }));
                     }}
                     placeholder={o.quantityPlaceholder}
