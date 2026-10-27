@@ -975,10 +975,12 @@ export function AddOrderForm({
                   <Label>{o.quantity}</Label>
                   <Input
                     type="number"
-                    min="1"
+                    min="0.01"
+                    step="any"
                     value={quantity}
                     onChange={(e) => {
-                      setQuantity(Number(e.target.value) || 1);
+                      const val = parseFloat(e.target.value);
+                      setQuantity(isNaN(val) || val <= 0 ? 1 : val);
                       setValidationErrors((prev) => ({ ...prev, quantity: "" }));
                     }}
                     placeholder={o.quantityPlaceholder}
