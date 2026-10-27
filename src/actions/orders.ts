@@ -1032,6 +1032,17 @@ export async function markOrderFinishedAction(
     return { ok: false, error: dict.orders.genericError };
   }
 
+  // Release baskets occupied by this order's items
+  const { data: orderItems } = await supabase
+    .from("order_items")
+    .select("id")
+    .eq("order_id", parsed.data.id);
+
+  if (orderItems && orderItems.length > 0) {
+    const itemIds = orderItems.map((i) => i.id);
+    await supabase.from("basket_occupied").delete().in("order_item_id", itemIds);
+  }
+
   revalidatePath("/branch/orders");
   revalidatePath("/");
   return { ok: true };
