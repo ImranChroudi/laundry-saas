@@ -49,7 +49,7 @@ export function RowFormDialog<
   title: string;
   description: string;
   submitLabel: string;
-  success: string;
+  success?: string;
   resolver: Resolver<TFieldValues, TContext, TTransformedValues>;
   initialValues: DefaultValues<TFieldValues>;
   onSubmit: (values: TTransformedValues) => Promise<ActionResult>;
@@ -76,7 +76,7 @@ export function RowFormDialog<
         toast.error(result.error);
         return;
       }
-      toast.success(success);
+      if (success) toast.success(success);
       onOpenChange(false);
       router.refresh();
     });

@@ -61,16 +61,59 @@ export async function upsertExpenseAction(
   const parsed = expenseSchema(dict).safeParse(input);
   if (!parsed.success) return { ok: false, error: dict.branchDetail.genericError };
 
+  const deductFromCash =
+    (input as { deduct_from_cash?: boolean })?.deduct_from_cash === true;
+
   const supabase = await createClient();
+
+  // Optionally deduct the expense from the branch cash balance first, so a
+  // failed cash adjustment doesn't leave a dangling expense row.
+  let deducted = false;
+  const service = createServiceClient();
+  if (deductFromCash) {
+    const cash = await adjustBranchCash(
+      service,
+      parsed.data.branch_id,
+      -Math.abs(parsed.data.amount)
+    );
+    if (!cash.ok) {
+      return { ok: false, error: dict.branchDetail.genericError };
+    }
+    deducted = true;
+  }
+
   const { error } = await supabase.from("expenses").insert({
     branch_id: parsed.data.branch_id,
     amount: parsed.data.amount,
     description: parsed.data.description,
   });
 
-  if (error) return { ok: false, error: dict.branchDetail.genericError };
+  if (error) {
+    // Roll back the cash deduction if the expense insert failed.
+    if (deducted) {
+      await adjustBranchCash(
+        service,
+        parsed.data.branch_id,
+        Math.abs(parsed.data.amount)
+      );
+    }
+    return { ok: false, error: dict.branchDetail.genericError };
+  }
+
+  if (deducted) {
+    const { data: user } = await supabase.auth.getUser();
+    await service.from("branch_cash_log").insert({
+      branch_id: parsed.data.branch_id,
+      amount: -Math.abs(parsed.data.amount),
+      note: parsed.data.description,
+      created_by: user.user?.id ?? null,
+    });
+  }
 
   refreshBranch(parsed.data.branch_id);
+  if (deducted) {
+    revalidatePath("/admin/branches");
+  }
   return { ok: true };
 }
 

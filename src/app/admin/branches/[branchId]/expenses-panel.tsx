@@ -1,13 +1,32 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Plus, Receipt, Trash2 } from "lucide-react";
+import { Loader2, Plus, Receipt, Trash2 } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { useMemo, useState, type ReactNode } from "react";
+import { toast } from "sonner";
 import { type DefaultValues, type UseFormReturn } from "react-hook-form";
 
-import { deleteExpenseAction, upsertExpenseAction } from "@/actions/branch-operations";
+import {
+  deleteExpenseAction,
+  upsertExpenseAction,
+} from "@/actions/branch-operations";
 import { Button } from "@/components/ui/button";
-import { FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
+  FormControl,
+  FormField,
+  FormItem,
+  FormLabel,
+  FormMessage,
+} from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import {
   Select,
@@ -49,9 +68,14 @@ export function ExpensesPanel({
   branchId: string;
   expenses: ExpenseRow[];
 }) {
+  console.log("expenses", expenses);
+  const router = useRouter();
   const [month, setMonth] = useState<string>("current");
   const [formOpen, setFormOpen] = useState(false);
   const [toDelete, setToDelete] = useState<ExpenseRow | null>(null);
+  const [pendingExpense, setPendingExpense] = useState<ExpenseValues | null>(null);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [confirming, setConfirming] = useState(false);
 
   const dateFmt = useMemo(
     () =>
@@ -62,7 +86,7 @@ export function ExpensesPanel({
         hour: "2-digit",
         minute: "2-digit",
       }),
-    [dict.branches.dateLocale]
+    [dict.branches.dateLocale],
   );
   const monthFmt = useMemo(
     () =>
@@ -70,31 +94,37 @@ export function ExpensesPanel({
         month: "long",
         year: "numeric",
       }),
-    [dict.branches.dateLocale]
+    [dict.branches.dateLocale],
   );
 
   const monthOptions = useMemo(() => {
     const current = new Date().toISOString().slice(0, 7);
     const keys = new Set(expenses.map((e) => e.created_at.slice(0, 7)));
-    return [...keys].filter((k) => k !== current).sort((a, b) => b.localeCompare(a));
+    return [...keys]
+      .filter((k) => k !== current)
+      .sort((a, b) => b.localeCompare(a));
   }, [expenses]);
 
   const filtered = useMemo(() => {
     if (month === "all") return expenses;
-    const prefix = month === "current" ? new Date().toISOString().slice(0, 7) : month;
+    const prefix =
+      month === "current" ? new Date().toISOString().slice(0, 7) : month;
     return expenses.filter((e) => e.created_at.startsWith(prefix));
   }, [expenses, month]);
 
   const total = useMemo(
     () => filtered.reduce((sum, e) => sum + Number(e.amount), 0),
-    [filtered]
+    [filtered],
   );
 
-  const { setPage, pageCount, safePage, visible } = usePagedRows(filtered, PAGE_SIZE);
+  const { setPage, pageCount, safePage, visible } = usePagedRows(
+    filtered,
+    PAGE_SIZE,
+  );
 
   const expenseInitialValues = useMemo<DefaultValues<ExpenseValues>>(
     () => ({ branch_id: branchId, amount: undefined, description: "" }),
-    [branchId]
+    [branchId],
   );
 
   return (
@@ -126,7 +156,9 @@ export function ExpensesPanel({
                       {monthFmt.format(new Date(`${m}-01T00:00:00`))}
                     </SelectItem>
                   ))}
-                  <SelectItem value="all">{dict.branchDetail.allTime}</SelectItem>
+                  <SelectItem value="all">
+                    {dict.branchDetail.allTime}
+                  </SelectItem>
                 </SelectContent>
               </Select>
               <p className="text-muted-foreground text-sm">
@@ -146,7 +178,7 @@ export function ExpensesPanel({
             </Button>
           </div>
         }
-        empty={expenses.length === 0}
+        empty={expenses?.length === 0}
         emptyState={
           <div className="grid place-items-center gap-3 py-12 text-center">
             <Receipt className="text-muted-foreground size-8" />
@@ -156,9 +188,11 @@ export function ExpensesPanel({
           </div>
         }
         noResults={
-          <p className="text-muted-foreground py-8 text-center text-sm">
-            {dict.branchDetail.noResults}
-          </p>
+          filtered.length === 0 ? (
+            <p className="text-muted-foreground py-8 text-center text-sm">
+              {dict.branchDetail.noResults}
+            </p>
+          ) : undefined
         }
         page={safePage}
         pageCount={pageCount}
@@ -241,10 +275,13 @@ export function ExpensesPanel({
         title={dict.branchDetail.addExpense}
         description={dict.branchDetail.description}
         submitLabel={dict.branches.save}
-        success={dict.branchDetail.expenseSaved}
         resolver={zodResolver(expenseSchema(dict))}
         initialValues={expenseInitialValues}
-        onSubmit={(values) => upsertExpenseAction(values)}
+        onSubmit={(values) => {
+          setPendingExpense(values);
+          setConfirmOpen(true);
+          return Promise.resolve({ ok: true });
+        }}
       >
         {(form) => <ExpenseFormFields form={form} dict={dict} />}
       </RowFormDialog>
@@ -254,10 +291,13 @@ export function ExpensesPanel({
         open={toDelete !== null}
         onOpenChange={(open) => !open && setToDelete(null)}
         title={dict.branchDetail.deleteExpenseTitle}
-        description={replaceTemplate(dict.branchDetail.deleteExpenseDescription, {
-          description: toDelete?.description ?? "",
-          amount: toDelete ? formatMoney(dict, toDelete.amount) : "",
-        })}
+        description={replaceTemplate(
+          dict.branchDetail.deleteExpenseDescription,
+          {
+            description: toDelete?.description ?? "",
+            amount: toDelete ? formatMoney(dict, toDelete.amount) : "",
+          },
+        )}
         onConfirm={() => {
           const row = toDelete;
           if (!row) return Promise.resolve({ ok: false, error: "" });
@@ -265,6 +305,84 @@ export function ExpensesPanel({
         }}
         success={dict.branchDetail.expenseDeleted}
       />
+
+      <Dialog
+        open={confirmOpen}
+        onOpenChange={(open) => {
+          if (!open && !confirming) {
+            setConfirmOpen(false);
+            setPendingExpense(null);
+          }
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>{dict.branchDetail.addExpense}</DialogTitle>
+            <DialogDescription>
+              {dict.branchDetail.deductFromCashConfirm}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="gap-2 sm:gap-0">
+            <Button
+              variant="outline"
+              disabled={confirming}
+              onClick={() => {
+                setConfirmOpen(false);
+                setPendingExpense(null);
+              }}
+            >
+              {dict.branches.cancel}
+            </Button>
+            <Button
+              variant="outline"
+              disabled={confirming}
+              onClick={async () => {
+                if (!pendingExpense) return;
+                setConfirming(true);
+                const result = await upsertExpenseAction({
+                  ...pendingExpense,
+                  deduct_from_cash: false,
+                });
+                setConfirming(false);
+                if (!result.ok) {
+                  toast.error(result.error);
+                  return;
+                }
+                toast.success(dict.branchDetail.expenseSaved);
+                setConfirmOpen(false);
+                setPendingExpense(null);
+                router.refresh();
+              }}
+            >
+              {confirming ? <Loader2 className="animate-spin" /> : null}
+              {dict.branchDetail.saveWithoutDeduct}
+            </Button>
+            <Button
+              disabled={confirming}
+              onClick={async () => {
+                if (!pendingExpense) return;
+                setConfirming(true);
+                const result = await upsertExpenseAction({
+                  ...pendingExpense,
+                  deduct_from_cash: true,
+                });
+                setConfirming(false);
+                if (!result.ok) {
+                  toast.error(result.error);
+                  return;
+                }
+                toast.success(dict.branchDetail.expenseSaved);
+                setConfirmOpen(false);
+                setPendingExpense(null);
+                router.refresh();
+              }}
+            >
+              {confirming ? <Loader2 className="animate-spin" /> : null}
+              {dict.branchDetail.deductAndSave}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </>
   );
 }
@@ -311,7 +429,7 @@ function ExpenseFormFields({
                 value={field.value ?? ""}
                 onChange={(e) =>
                   field.onChange(
-                    e.target.value === "" ? undefined : Number(e.target.value)
+                    e.target.value === "" ? undefined : Number(e.target.value),
                   )
                 }
               />

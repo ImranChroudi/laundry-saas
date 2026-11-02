@@ -24,7 +24,13 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
+import {
+  FormControl,
+  FormField,
+  FormItem,
+  FormLabel,
+  FormMessage,
+} from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import {
@@ -61,8 +67,7 @@ export function ServicesPanel({
   branchId: string;
   services: ServiceRow[];
 }) {
-
-  console.log("services panel" , services);
+  console.log("services panel", services);
   const router = useRouter();
   const [pending, startTransition] = useTransition();
 
@@ -73,10 +78,13 @@ export function ServicesPanel({
 
   const rows = useMemo(
     () => (showDeleted ? services : services.filter((s) => !s.is_deleted)),
-    [services, showDeleted]
+    [services, showDeleted],
   );
 
-  const { setPage, pageCount, safePage, visible } = usePagedRows(rows, PAGE_SIZE);
+  const { setPage, pageCount, safePage, visible } = usePagedRows(
+    rows,
+    PAGE_SIZE,
+  );
   const serviceInitialValues = useMemo<DefaultValues<ServiceValues>>(
     () =>
       editing
@@ -94,12 +102,12 @@ export function ServicesPanel({
             has_serial: false,
             serial_number: "",
           },
-    [editing, branchId]
+    [editing, branchId],
   );
 
   function run(
     op: () => Promise<{ ok: true } | { ok: false; error: string }>,
-    success: string
+    success: string,
   ) {
     startTransition(async () => {
       const result = await op();
@@ -114,7 +122,6 @@ export function ServicesPanel({
 
   return (
     <>
-   
       <CrudPanel
         dict={dict}
         toolbar={
@@ -150,9 +157,11 @@ export function ServicesPanel({
           </div>
         }
         noResults={
-          <p className="text-muted-foreground py-8 text-center text-sm">
-            {dict.branchDetail.noResults}
-          </p>
+          rows.length === 0 ? (
+            <p className="text-muted-foreground py-8 text-center text-sm">
+              {dict.branchDetail.noResults}
+            </p>
+          ) : undefined
         }
         page={safePage}
         pageCount={pageCount}
@@ -214,7 +223,7 @@ export function ServicesPanel({
                               id: s.id,
                               branch_id: branchId,
                             }),
-                          dict.branchDetail.serviceRestored
+                          dict.branchDetail.serviceRestored,
                         )
                       }
                     />
@@ -265,7 +274,7 @@ export function ServicesPanel({
                           id: s.id,
                           branch_id: branchId,
                         }),
-                      dict.branchDetail.serviceRestored
+                      dict.branchDetail.serviceRestored,
                     )
                   }
                 />
@@ -274,54 +283,7 @@ export function ServicesPanel({
           ))}
         </div>
       </CrudPanel>
-       {/* Mobile / tablet < md: cards */}
-        <div className="grid gap-3 md:hidden">
-          {visible.map((s) => (
-            <div key={s.id} className="rounded-lg border p-4 shadow-sm">
-              <div className="flex items-center justify-between gap-2">
-                <span className="font-medium">{s.name}</span>
-                {s.is_deleted ? (
-                  <Badge variant="destructive">{dict.branches.deleted}</Badge>
-                ) : (
-                  <Badge variant="default">{dict.branches.active}</Badge>
-                )}
-              </div>
-              <dl className="text-muted-foreground mt-2 grid gap-1 text-sm">
-                <div className="flex items-center gap-2">
-                  <dd className="ms-0 font-medium" dir="ltr">
-                    {formatMoney(dict, s.price)}
-                  </dd>
-                </div>
-                {s.has_serial ? (
-                  <div dir="ltr" className="font-mono text-xs">
-                    {s.serial_number || "—"}
-                  </div>
-                ) : null}
-              </dl>
-              <div className="mt-3 flex justify-end">
-                <ServiceRowActions
-                  dict={dict}
-                  service={s}
-                  onEdit={() => {
-                    setEditing(s);
-                    setFormOpen(true);
-                  }}
-                  onDelete={() => setToDelete(s)}
-                  onRestore={() =>
-                    run(
-                      () =>
-                        restoreServiceAction({
-                          id: s.id,
-                          branch_id: branchId,
-                        }),
-                      dict.branchDetail.serviceRestored
-                    )
-                  }
-                />
-              </div>
-            </div>
-          ))}
-        </div>
+      
 
       <RowFormDialog<ServiceValues>
         dict={dict}
@@ -349,9 +311,12 @@ export function ServicesPanel({
         open={toDelete !== null}
         onOpenChange={(open) => !open && setToDelete(null)}
         title={dict.branchDetail.deleteServiceTitle}
-        description={replaceTemplate(dict.branchDetail.deleteServiceDescription, {
-          name: toDelete?.name ?? "",
-        })}
+        description={replaceTemplate(
+          dict.branchDetail.deleteServiceDescription,
+          {
+            name: toDelete?.name ?? "",
+          },
+        )}
         onConfirm={() => {
           const row = toDelete;
           if (!row) return Promise.resolve({ ok: false, error: "" });
@@ -455,7 +420,7 @@ function ServiceFormFields({
                 value={field.value ?? ""}
                 onChange={(e) =>
                   field.onChange(
-                    e.target.value === "" ? undefined : Number(e.target.value)
+                    e.target.value === "" ? undefined : Number(e.target.value),
                   )
                 }
               />
