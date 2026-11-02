@@ -26,6 +26,8 @@ import { CashPanel } from "./cash-panel";
 import { CounterPanel } from "./counter-panel";
 import { EmployeesPanel } from "./employees-panel";
 import { ExpensesPanel } from "./expenses-panel";
+import { ProductsPanel } from "./products-panel";
+import { ProductSalesPanel } from "./product-sales-panel";
 import { AccountPanel } from "./account-panel";
 import { AttendancePanel } from "./attendance-panel";
 import { OrdersPanel } from "./orders-panel";
@@ -41,6 +43,8 @@ import type {
   DetailBranch,
   EmployeeRow,
   ExpenseRow,
+  ProductRow,
+  ProductSaleRow,
   RecentOrderRow,
   ServiceRow,
 } from "./types";
@@ -49,6 +53,7 @@ export type BranchSectionErrors = {
   employees: boolean;
   services: boolean;
   expenses: boolean;
+  products: boolean;
   cashLog: boolean;
   access: boolean;
   attendance: boolean;
@@ -65,6 +70,8 @@ export function BranchDetailBoard({
   employees,
   services,
   expenses,
+  products,
+  productSales,
   logs,
   orders,
   todayAttendance,
@@ -81,6 +88,8 @@ export function BranchDetailBoard({
   employees: EmployeeRow[];
   services: ServiceRow[];
   expenses: ExpenseRow[];
+  products: ProductRow[];
+  productSales: ProductSaleRow[];
   logs: CashLogRow[];
   orders: RecentOrderRow[];
   todayAttendance: AttendanceRow[];
@@ -101,6 +110,9 @@ export function BranchDetailBoard({
   const tabOptions = [
     { value: "cash", label: d.tabCash },
     { value: "expenses", label: d.tabExpenses },
+    { value: "products", label: d.tabProducts ?? "Products" },
+    { value: "productSales", label: "مبيعات المنتجات" },
+    { value: "productSales", label: "Product Sales" },
     { value: "employees", label: d.tabEmployees },
     { value: "services", label: d.tabServices },
     { value: "orders", label: d.tabOrders },
@@ -153,6 +165,16 @@ export function BranchDetailBoard({
           <SectionError message={d.expensesError} retryLabel={retryLabel} />
         ) : (
           <ExpensesPanel dict={dict} branchId={branch.id} expenses={expenses} />
+        );
+      case "products":
+        return errors.products ? (
+          <SectionError message={d.productsError ?? "Products error"} retryLabel={retryLabel} />
+        ) : (
+          <ProductsPanel dict={dict} branchId={branch.id} products={products} />
+        );
+      case "productSales":
+        return (
+          <ProductSalesPanel dict={dict} sales={productSales} />
         );
       case "employees":
         return errors.employees ? (
@@ -273,6 +295,12 @@ export function BranchDetailBoard({
             </TabsTrigger>
             <TabsTrigger value="expenses" className="shrink-0">
               {d.tabExpenses}
+            </TabsTrigger>
+            <TabsTrigger value="products" className="shrink-0">
+              {d.tabProducts ?? "Products"}
+            </TabsTrigger>
+            <TabsTrigger value="productSales" className="shrink-0">
+              مبيعات المنتجات
             </TabsTrigger>
             <TabsTrigger value="employees" className="shrink-0">
               {d.tabEmployees}

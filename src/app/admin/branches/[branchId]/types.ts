@@ -99,3 +99,28 @@ export type CounterRow = {
   is_active: boolean;
   current_order_number: number;
 };
+export type ProductRow = {
+  id: string;
+  branch_id: string;
+  name: string;
+  price: number;
+  quantity: number;
+  photo_url: string | null;
+  is_deleted: boolean;
+  created_at: string;
+  updated_at: string;
+};
+
+export type ProductSaleRow = {
+  id: string;
+  branch_id: string;
+  employee_id: string | null;
+  total_price: number;
+  created_at: string;
+  items: {
+    id: string;
+    product_name: string;
+    unit_price: number;
+    quantity: number;
+  }[];
+};

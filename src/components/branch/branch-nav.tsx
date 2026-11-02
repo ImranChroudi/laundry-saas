@@ -30,12 +30,14 @@ import type { Dict } from "@/lib/i18n/dictionaries";
 const NAV_ITEMS = [
   { href: "/branch", icon: LayoutDashboard, key: "dashboard" },
   { href: "/branch/orders", icon: ShoppingBag, key: "orders" },
+  { href: "/branch/products", icon: ShoppingBag, key: "products" },
   { href: "/branch/customers", icon: Users, key: "customers" },
 ] as const;
 
 function getLabel(dict: Dict, key: (typeof NAV_ITEMS)[number]["key"]) {
   if (key === "dashboard") return dict.common.navDashboard;
   if (key === "orders") return dict.branchHome.navOrders;
+  if (key === "products") return "Products";
   return dict.branchHome.navCustomers;
 }
 
@@ -89,7 +91,7 @@ export function BranchNav({
         aria-label={dict.common.navDashboard}
         className="fixed inset-x-0 bottom-0 z-50 border-t bg-background/95 pb-[env(safe-area-inset-bottom)] backdrop-blur supports-backdrop-filter:bg-background/80 lg:hidden"
       >
-        <div className="mx-auto grid w-full max-w-lg grid-cols-3 gap-1 p-2">
+        <div className="mx-auto grid w-full max-w-lg grid-cols-4 gap-1 p-2">
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             const isActive = isActiveEndpoint(pathname, item.href);

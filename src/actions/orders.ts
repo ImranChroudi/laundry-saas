@@ -1,5 +1,7 @@
 "use server";
 
+import { z } from "zod";
+
 import { revalidatePath } from "next/cache";
 
 import { requireBranch } from "@/lib/auth/guard";
@@ -1269,4 +1271,117 @@ export async function checkBasketAvailabilityAction(
   }
 
   return { ok: true, available: !data };
+}
+// ── Product sales (branch employee) ─────────────────────────────────────────
+export async function getBranchProductsAction(): Promise<
+  { ok: true; products: Array<{ id: string; name: string; price: number; quantity: number; photo_url: string | null }> } | { ok: false; error: string }
+> {
+  const dict = await getDict();
+  const session = await requireBranch();
+  if (!session.branch) return { ok: false, error: dict.orders.unauthorized };
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("products")
+    .select("id, name, price, quantity, photo_url")
+    .eq("branch_id", session.branch.id)
+    .eq("is_deleted", false)
+    .order("name", { ascending: true });
+  if (error) return { ok: false, error: dict.orders.genericError };
+  return { ok: true, products: (data ?? []).map((p) => ({ ...p, price: Number(p.price) })) };
+}
+
+export async function createProductSaleAction(input: unknown): Promise<OrderActionResult> {
+  const dict = await getDict();
+  const scope = await getBranchScope();
+  if (!scope.ok) return scope;
+
+  const ready = await assertBranchReadyForOrder(scope.branchId);
+  if (!ready.ok) {
+    if (ready.reason === "NO_EMPLOYEE_PRESENT") {
+      return { ok: false, error: dict.orders.noEmployeeRegistered };
+    }
+    return { ok: false, error: dict.orders.genericError };
+  }
+  if (!scope.employeeId) {
+    return { ok: false, error: dict.orders.noEmployeeRegistered };
+  }
+
+  const parsed = z.object({
+    items: z.array(z.object({
+      product_id: z.string().uuid(),
+      quantity: z.number().int().positive(),
+    })).min(1),
+  }).safeParse(input);
+  if (!parsed.success) return { ok: false, error: dict.orders.genericError };
+
+  const supabase = await createClient();
+  // fetch products
+  const ids = parsed.data.items.map((i) => i.product_id);
+  const { data: products, error: pErr } = await supabase
+    .from("products")
+    .select("id, name, price, quantity")
+    .eq("branch_id", scope.branchId)
+    .in("id", ids);
+  if (pErr || !products) return { ok: false, error: dict.orders.genericError };
+
+  const byId = new Map(products.map((p) => [p.id, p]));
+  let total = 0;
+  for (const item of parsed.data.items) {
+    const p = byId.get(item.product_id);
+    if (!p || p.quantity < item.quantity) {
+      return { ok: false, error: dict.orders.genericError };
+    }
+    total += Number(p.price) * item.quantity;
+  }
+  total = Math.round(total * 100) / 100;
+
+  // create sale
+  const { data: sale, error: saleErr } = await supabase
+    .from("product_sales")
+    .insert({ branch_id: scope.branchId, employee_id: scope.employeeId, total_price: total })
+    .select("id")
+    .single();
+  if (saleErr || !sale) return { ok: false, error: dict.orders.genericError };
+
+  const items = parsed.data.items.map((item) => {
+    const p = byId.get(item.product_id)!;
+    return {
+      sale_id: sale.id,
+      product_id: p.id,
+      product_name: p.name,
+      unit_price: Number(p.price),
+      quantity: item.quantity,
+    };
+  });
+  const { error: itemsErr } = await supabase.from("product_sale_items").insert(items);
+  if (itemsErr) {
+    await supabase.from("product_sales").delete().eq("id", sale.id);
+    return { ok: false, error: dict.orders.genericError };
+  }
+
+  // decrement stock (service client bypasses RLS for branch employees)
+  const serviceStock = createServiceClient();
+  for (const item of parsed.data.items) {
+    const p = byId.get(item.product_id)!;
+    await serviceStock
+      .from("products")
+      .update({ quantity: p.quantity - item.quantity })
+      .eq("id", p.id);
+  }
+
+  // cash
+  const service = createServiceClient();
+  const cash = await adjustBranchCash(service, scope.branchId, total);
+  if (!cash.ok) {
+    console.error("cash update failed", cash.error);
+  }
+  await service.from("branch_cash_log").insert({
+    branch_id: scope.branchId,
+    amount: total,
+    note: "Product sale",
+    created_by: scope.userId,
+  });
+
+  revalidatePath("/branch");
+  return { ok: true, orderId: sale.id };
 }

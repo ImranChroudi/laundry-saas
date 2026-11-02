@@ -263,6 +263,109 @@ export type Database = {
           },
         ];
       };
+      products: {
+        Row: {
+          id: string;
+          branch_id: string;
+          name: string;
+          price: number;
+          quantity: number;
+          photo_url: string | null;
+          is_deleted: boolean;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          branch_id: string;
+          name: string;
+          price?: number;
+          quantity?: number;
+          photo_url?: string | null;
+          is_deleted?: boolean;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          branch_id?: string;
+          name?: string;
+          price?: number;
+          quantity?: number;
+          photo_url?: string | null;
+          is_deleted?: boolean;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "products_branch_id_fkey";
+            columns: ["branch_id"];
+            isOneToOne: false;
+            referencedRelation: "branches";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      product_sales: {
+        Row: {
+          id: string;
+          branch_id: string;
+          employee_id: string | null;
+          total_price: number;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          branch_id: string;
+          employee_id?: string | null;
+          total_price?: number;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          branch_id?: string;
+          employee_id?: string | null;
+          total_price?: number;
+          created_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "product_sales_branch_id_fkey";
+            columns: ["branch_id"];
+            isOneToOne: false;
+            referencedRelation: "branches";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      product_sale_items: {
+        Row: {
+          id: string;
+          sale_id: string;
+          product_id: string | null;
+          product_name: string;
+          unit_price: number;
+          quantity: number;
+        };
+        Insert: {
+          id?: string;
+          sale_id: string;
+          product_id?: string | null;
+          product_name: string;
+          unit_price: number;
+          quantity: number;
+        };
+        Update: {
+          id?: string;
+          sale_id?: string;
+          product_id?: string | null;
+          product_name?: string;
+          unit_price?: number;
+          quantity?: number;
+        };
+        Relationships: [];
+      };
       employees: {
         Row: {
           id: string;

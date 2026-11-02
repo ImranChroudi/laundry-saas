@@ -37,6 +37,35 @@ export function expenseIdSchema() {
 }
 export type ExpenseIdValues = z.infer<ReturnType<typeof expenseIdSchema>>;
 
+// ── Products ─────────────────────────────────────────────────────
+export function productSchema(dict: Dict) {
+  return z.object({
+    branch_id: uuid,
+    name: z
+      .string()
+      .trim()
+      .min(1, dict.branchDetail.nameRequired)
+      .max(120, dict.branchDetail.nameMax),
+    price: z
+      .number(numberAmount(dict))
+      .multipleOf(0.01, dict.branchDetail.amountMin)
+      .min(0, dict.branchDetail.amountMin)
+      .max(1_000_000_000, dict.branchDetail.amountMax),
+    quantity: z
+      .number()
+      .int(dict.branchDetail.amountMin)
+      .min(0, dict.branchDetail.amountMin)
+      .max(1_000_000, dict.branchDetail.amountMax),
+    photo_url: z.string().url().optional().or(z.literal("")).nullable(),
+  });
+}
+export type ProductValues = z.infer<ReturnType<typeof productSchema>>;
+
+export function productIdSchema() {
+  return z.object({ id: uuid, branch_id: uuid });
+}
+export type ProductIdValues = z.infer<ReturnType<typeof productIdSchema>>;
+
 // ── Employees ───────────────────────────────────────────────────────────────
 
 export function employeeSchema(dict: Dict) {

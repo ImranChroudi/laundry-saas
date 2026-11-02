@@ -17,6 +17,7 @@ export default async function BranchHomePage() {
     last_logout: string | null;
   }[] = [];
 
+  let products: { id: string; name: string; price: number; quantity: number; photo_url: string | null }[] = [];
   if (session.branch) {
     const supabase = await createClient();
 
@@ -26,6 +27,14 @@ export default async function BranchHomePage() {
       .eq("branch_id", session.branch.id)
       .eq("date", branchLocalDate(session.branch.timezone ?? "UTC"));
     todayAttendance = data ?? [];
+
+    const { data: prods } = await supabase
+      .from("products")
+      .select("id, name, price, quantity, photo_url")
+      .eq("branch_id", session.branch.id)
+      .eq("is_deleted", false)
+      .order("name", { ascending: true });
+    products = (prods ?? []).map((p: any) => ({ ...p, price: Number(p.price) }));
   }
 
   return (
@@ -36,6 +45,7 @@ export default async function BranchHomePage() {
       branch={session.branch}
       employees={session.employees}
       todayAttendance={todayAttendance}
+      products={products}
     />
   );
 }

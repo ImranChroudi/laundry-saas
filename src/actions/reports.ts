@@ -149,6 +149,18 @@ export async function getStatsAction(
 
   const totalIncome = paidOrders?.reduce((sum, o) => sum + Number(o.total_price), 0) || 0;
 
+  // Product sales
+  let productSalesQuery = supabase
+    .from("product_sales")
+    .select("total_price")
+    .gte("created_at", `${from}T00:00:00Z`)
+    .lte("created_at", `${to}T23:59:59Z`);
+  if (!target.all) productSalesQuery = productSalesQuery.eq("branch_id", target.branchId);
+  const { data: productSales } = await productSalesQuery;
+  const productSalesTotal = productSales?.reduce((sum, s) => sum + Number(s.total_price), 0) || 0;
+  const productSalesCount = productSales?.length || 0;
+  const totalOrdersWithProducts = (totalOrders || 0) + productSalesCount;
+
   let revenueQuery = supabase
     .from("orders")
     .select("total_price")
@@ -159,7 +171,7 @@ export async function getStatsAction(
   const { data: revenueOrders } = await revenueQuery;
 
   const totalRevenue =
-    revenueOrders?.reduce((sum, o) => sum + Number(o.total_price), 0) || 0;
+    (revenueOrders?.reduce((sum, o) => sum + Number(o.total_price), 0) || 0) + productSalesTotal;
 
   let customersQuery = supabase
     .from("customers")
@@ -194,10 +206,10 @@ export async function getStatsAction(
   return {
     ok: true,
     data: {
-      totalOrders: totalOrders || 0,
+      totalOrders: totalOrdersWithProducts,
       completedOrders: completedOrders || 0,
       incompleteOrders: incompleteOrders || 0,
-      totalIncome,
+      totalIncome: totalIncome + productSalesTotal,
       totalRevenue,
       totalExpenses,
       totalSalaries,

@@ -10,6 +10,9 @@ import { utcToday, utcYesterday } from "@/lib/dates";
 import { getDict } from "@/lib/i18n/get-dictionary";
 import { createClient } from "@/lib/supabase/server";
 
+export const dynamic = "force-dynamic";
+export const revalidate = 0;
+
 export const metadata: Metadata = {
   title: "تفاصيل الفرع — دار الغسيل",
 };
@@ -34,6 +37,8 @@ export default async function BranchDetailPage({
     employeesResult,
     servicesResult,
     expensesResult,
+    productsResult,
+    productSalesResult,
     logsResult,
     accessResult,
     attendanceResult,
@@ -62,6 +67,16 @@ export default async function BranchDetailPage({
     supabase
       .from("expenses")
       .select("*")
+      .eq("branch_id", branchId)
+      .order("created_at", { ascending: false }),
+    supabase
+      .from("products")
+      .select("*")
+      .eq("branch_id", branchId)
+      .order("name", { ascending: true }),
+    supabase
+      .from("product_sales")
+      .select("*, product_sale_items(*)")
       .eq("branch_id", branchId)
       .order("created_at", { ascending: false }),
     supabase
@@ -149,6 +164,7 @@ export default async function BranchDetailPage({
     employees: !!employeesResult.error,
     services: !!servicesResult.error,
     expenses: !!expensesResult.error,
+    products: !!productsResult.error,
     cashLog: !!logsResult.error,
     access: !!accessResult.error,
     attendance: !!attendanceResult.error,
@@ -191,6 +207,8 @@ export default async function BranchDetailPage({
       employees={employeesResult.data ?? []}
       services={servicesResult?.data ?? []}
       expenses={expensesResult.data ?? []}
+      products={productsResult.data ?? []}
+      productSales={(productSalesResult.data ?? []).map((s: any) => ({ ...s, total_price: Number(s.total_price), items: (s.product_sale_items ?? []).map((i: any) => ({ ...i, unit_price: Number(i.unit_price) })) }))}
       logs={logsResult.data ?? []}
       orders={(ordersResult.data ?? []) as RecentOrderRow[]}
       todayAttendance={todayAttendance}

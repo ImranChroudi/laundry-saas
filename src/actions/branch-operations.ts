@@ -12,6 +12,8 @@ import {
   adjustCashSchema,
   employeeIdSchema,
   employeeSchema,
+  productIdSchema,
+  productSchema,
   expenseIdSchema,
   expenseSchema,
   serviceIdSchema,
@@ -131,6 +133,113 @@ export async function deleteExpenseAction(
   const { error } = await supabase
     .from("expenses")
     .delete()
+    .eq("id", parsed.data.id)
+    .eq("branch_id", parsed.data.branch_id);
+
+  if (error) return { ok: false, error: dict.branchDetail.genericError };
+
+  refreshBranch(parsed.data.branch_id);
+  return { ok: true };
+}
+
+// ── Products ─────────────────────────────────────────────────────────
+export async function upsertProductAction(
+  input: unknown
+): Promise<BranchActionResult> {
+  const dict = await getDict();
+  const auth = await checkAdmin();
+  if (!auth.ok) return auth;
+
+  const parsed = productSchema(dict).safeParse(input);
+  if (!parsed.success) return { ok: false, error: dict.branchDetail.genericError };
+
+  const supabase = await createClient();
+  const { error } = await supabase.from("products").insert({
+    branch_id: parsed.data.branch_id,
+    name: parsed.data.name,
+    price: parsed.data.price,
+    quantity: parsed.data.quantity,
+    photo_url: parsed.data.photo_url || null,
+  });
+
+  if (error) {
+    console.error("[products] insert failed", error);
+    return { ok: false, error: dict.branchDetail.genericError };
+  }
+
+  refreshBranch(parsed.data.branch_id);
+  revalidatePath("/admin/branches");
+  return { ok: true };
+}
+
+export async function updateProductAction(
+  input: unknown
+): Promise<BranchActionResult> {
+  const dict = await getDict();
+  const auth = await checkAdmin();
+  if (!auth.ok) return auth;
+
+  const parsed = productSchema(dict)
+    .extend({ id: productIdSchema().shape.id })
+    .safeParse(input);
+  if (!parsed.success) return { ok: false, error: dict.branchDetail.genericError };
+
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("products")
+    .update({
+      name: parsed.data.name,
+      price: parsed.data.price,
+      quantity: parsed.data.quantity,
+      photo_url: parsed.data.photo_url || null,
+    })
+    .eq("id", parsed.data.id)
+    .eq("branch_id", parsed.data.branch_id);
+
+  if (error) return { ok: false, error: dict.branchDetail.genericError };
+
+  refreshBranch(parsed.data.branch_id);
+  revalidatePath("/admin/branches");
+  return { ok: true };
+}
+
+export async function softDeleteProductAction(
+  input: unknown
+): Promise<BranchActionResult> {
+  const dict = await getDict();
+  const auth = await checkAdmin();
+  if (!auth.ok) return auth;
+
+  const parsed = productIdSchema().safeParse(input);
+  if (!parsed.success) return { ok: false, error: dict.branchDetail.genericError };
+
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("products")
+    .update({ is_deleted: true })
+    .eq("id", parsed.data.id)
+    .eq("branch_id", parsed.data.branch_id);
+
+  if (error) return { ok: false, error: dict.branchDetail.genericError };
+
+  refreshBranch(parsed.data.branch_id);
+  return { ok: true };
+}
+
+export async function restoreProductAction(
+  input: unknown
+): Promise<BranchActionResult> {
+  const dict = await getDict();
+  const auth = await checkAdmin();
+  if (!auth.ok) return auth;
+
+  const parsed = productIdSchema().safeParse(input);
+  if (!parsed.success) return { ok: false, error: dict.branchDetail.genericError };
+
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("products")
+    .update({ is_deleted: false })
     .eq("id", parsed.data.id)
     .eq("branch_id", parsed.data.branch_id);
 
