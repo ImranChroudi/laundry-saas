@@ -444,6 +444,7 @@ export async function createOrderAction(
       employee_id: scope.employeeId,
       status: parsed.data.status,
       paid: parsed.data.paid,
+      paid_at: parsed.data.paid ? new Date().toISOString() : null,
       payment_method: parsed.data.payment_method,
       delivery: parsed.data.delivery,
       delivery_price: parsed.data.delivery_price,
@@ -651,6 +652,11 @@ export async function updateOrderAction(
   );
   if (!customer.ok) return customer;
 
+  // Track payment timestamp.
+  let paidAtUpdate: string | null | undefined = undefined;
+  if (parsed.data.paid && !oldPaid) paidAtUpdate = new Date().toISOString();
+  if (!parsed.data.paid) paidAtUpdate = null;
+
   // Update order (use service client to bypass RLS)
   const { error: orderError } = await service
     .from("orders")
@@ -659,6 +665,7 @@ export async function updateOrderAction(
       employee_id: scope.employeeId,
       status: parsed.data.status,
       paid: parsed.data.paid,
+      ...(paidAtUpdate !== undefined ? { paid_at: paidAtUpdate } : {}),
       payment_method: parsed.data.payment_method,
       delivery: parsed.data.delivery,
       delivery_price: parsed.data.delivery_price,
@@ -1006,7 +1013,7 @@ export async function markOrderFinishedAction(
     // Mark order as paid (use service client to bypass RLS)
     const { error: paidError } = await service
       .from("orders")
-      .update({ paid: true, updated_at: new Date().toISOString() })
+      .update({ paid: true, paid_at: new Date().toISOString(), updated_at: new Date().toISOString() })
       .eq("id", order.id);
 
     if (paidError) {
@@ -1093,7 +1100,7 @@ export async function markOrderPaidAction(
   // Mark order as paid (use service client to bypass RLS)
   const { error } = await service
     .from("orders")
-    .update({ paid: true, updated_at: new Date().toISOString() })
+    .update({ paid: true, paid_at: new Date().toISOString(), updated_at: new Date().toISOString() })
     .eq("id", order.id);
 
   if (error) {

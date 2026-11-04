@@ -85,67 +85,103 @@ export function BranchProducts({
   }
 
   return (
-    <div className="grid gap-4">
-      <h1 className="text-xl font-bold">المنتجات</h1>
+    <div className="space-y-6" dir="rtl">
+      <div className="flex items-center justify-between">
+        <h1 className="text-2xl font-bold">المنتجات</h1>
+      </div>
+
       <Input
         value={search}
         onChange={(e) => setSearch(e.target.value)}
         placeholder="بحث عن منتج..."
-        className="mb-2"
+        className="max-w-md"
       />
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4">
-        {filteredProducts.map((p) => (
-          <Card key={p.id}>
-            <CardContent className="p-3">
-              {p.photo_url ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img src={p.photo_url} alt={p.name} className="mb-2 h-24 w-full rounded object-cover" />
-              ) : null}
-              <p className="font-medium">{p.name}</p>
-              <p dir="ltr">{formatMoney(dict, p.price)}</p>
-              <p className="text-xs text-muted-foreground">المخزون: {p.quantity}</p>
-              <Button
-                size="sm"
-                className="mt-2 w-full"
-                disabled={p.quantity <= 0}
-                onClick={() => addToCart(p)}
-              >
-                Add
-              </Button>
-            </CardContent>
-          </Card>
-        ))}
-      </div>
 
       {filteredProducts.length === 0 ? (
         <p className="text-sm text-muted-foreground">لا توجد منتجات</p>
-      ) : null}
+      ) : (
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
+          {filteredProducts.map((p) => (
+            <Card key={p.id} className="overflow-hidden transition-shadow hover:shadow-lg">
+              {p.photo_url ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={p.photo_url}
+                  alt={p.name}
+                  className="h-48 w-full object-cover"
+                />
+              ) : (
+                <div className="grid h-48 w-full place-items-center bg-muted text-muted-foreground">
+                  لا توجد صورة
+                </div>
+              )}
+              <CardContent className="space-y-2 p-4">
+                <p className="text-lg font-semibold">{p.name}</p>
+                <div className="flex items-center justify-between text-sm text-muted-foreground">
+                  <span>المخزون: {p.quantity}</span>
+                  <span className="font-bold text-foreground" dir="ltr">
+                    {formatMoney(dict, p.price)}
+                  </span>
+                </div>
+                <Button
+                  className="w-full"
+                  disabled={p.quantity <= 0}
+                  onClick={() => addToCart(p)}
+                >
+                  إضافة للسلة
+                </Button>
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+      )}
+
       {cart.length > 0 ? (
-        <Card>
-          <CardContent className="p-4">
-            <h2 className="mb-2 font-semibold">السلة</h2>
+        <Card className="border-primary/30">
+          <CardContent className="space-y-3 p-4">
+            <h2 className="text-lg font-semibold">السلة</h2>
             {cart.map((c) => (
-              <div key={c.product.id} className="flex items-center justify-between gap-2 py-1">
-                <span>{c.product.name}</span>
+              <div
+                key={c.product.id}
+                className="flex items-center justify-between gap-3 rounded-lg border p-2"
+              >
+                <div className="flex-1">
+                  <p className="font-medium">{c.product.name}</p>
+                  <p className="text-sm text-muted-foreground" dir="ltr">
+                    {formatMoney(dict, c.product.price)} × {c.quantity}
+                  </p>
+                </div>
                 <input
                   type="number"
                   min={1}
                   max={c.product.quantity}
                   value={c.quantity}
                   onChange={(e) => updateQty(c.product.id, Number(e.target.value))}
-                  className="w-16 rounded border px-1"
+                  className="w-16 rounded border px-2 py-1 text-center"
                 />
-                <span dir="ltr">{formatMoney(dict, c.product.price * c.quantity)}</span>
-                <Button size="sm" variant="ghost" onClick={() => removeFromCart(c.product.id)}>
-                  Remove
+                <span className="font-bold" dir="ltr">
+                  {formatMoney(dict, c.product.price * c.quantity)}
+                </span>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="text-destructive"
+                  onClick={() => removeFromCart(c.product.id)}
+                >
+                  حذف
                 </Button>
               </div>
             ))}
-            <div className="mt-2 flex items-center justify-between font-bold">
+            <div className="flex items-center justify-between border-t pt-3 text-lg font-bold">
               <span>المجموع</span>
               <span dir="ltr">{formatMoney(dict, total)}</span>
             </div>
-            <Button className="mt-3 w-full" disabled={submitting} onClick={confirmSale}>
+            <Button
+              className="w-full"
+              size="lg"
+              disabled={submitting}
+              onClick={confirmSale}
+            >
               {submitting ? "جاري المعالجة..." : "تأكيد البيع"}
             </Button>
           </CardContent>

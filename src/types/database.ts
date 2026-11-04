@@ -698,6 +698,7 @@ export type Database = {
           employee_id: string | null;
           status: string;
           paid: boolean;
+          paid_at: string | null;
           payment_method: string | null;
           delivery: boolean;
           delivery_price: number;
@@ -720,6 +721,7 @@ export type Database = {
           employee_id?: string | null;
           status?: string;
           paid?: boolean;
+          paid_at?: string | null;
           payment_method?: string | null;
           delivery?: boolean;
           delivery_price?: number;
@@ -741,6 +743,7 @@ export type Database = {
           employee_id?: string | null;
           status?: string;
           paid?: boolean;
+          paid_at?: string | null;
           payment_method?: string | null;
           delivery?: boolean;
           delivery_price?: number;

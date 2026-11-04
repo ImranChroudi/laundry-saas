@@ -137,7 +137,7 @@ export async function getAdminDashboardAction(): Promise<AdminDashboardResult> {
       withBranchScope(
         supabase.from("orders").select("total_price"),
         branchScope,
-      ).eq("paid", true).gte("created_at", todayStart),
+      ).eq("paid", true).gte("paid_at", todayStart),
       "todayIncom",
       "total_price",
     ),
