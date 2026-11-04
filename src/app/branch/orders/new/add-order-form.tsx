@@ -309,7 +309,7 @@ export function AddOrderForm({
   // Look up a returning customer by its Customer ID (number).
   const handleLookupCustomer = async () => {
     const digits = customerIdInput.replace(/\D/g, "");
-    const number = parseInt(digits, 10);
+    const number = Number.parseInt(digits, 10);
     if (!digits || !Number.isInteger(number) || number < 1) return;
 
     setCustomerLookup("checking");

@@ -122,6 +122,8 @@ export async function getAdminDashboardAction(): Promise<AdminDashboardResult> {
     monthlySum,
     todayRevenueSum,
     todayExpensesSum,
+    todayProductSalesSum,
+    monthlyProductSalesSum,
     attendanceResult,
   ] = await Promise.all([
     safeCount(
@@ -211,6 +213,22 @@ export async function getAdminDashboardAction(): Promise<AdminDashboardResult> {
       "todayExpenses",
       "amount",
     ),
+    safeSum(
+      withBranchScope(
+        supabase.from("product_sales").select("total_price"),
+        branchScope,
+      ).gte("created_at", todayStart),
+      "todayProductSales",
+      "total_price",
+    ),
+    safeSum(
+      withBranchScope(
+        supabase.from("product_sales").select("total_price"),
+        branchScope,
+      ).gte("created_at", monthStart),
+      "monthlyProductSales",
+      "total_price",
+    ),
     withBranchScope(
       supabase
         .from("attendance")
@@ -228,17 +246,17 @@ export async function getAdminDashboardAction(): Promise<AdminDashboardResult> {
     ok: true,
     report: {
       todayOrders: todayOrdersCount,
-      todayIncom: todayIncomSum,
+      todayIncom: todayIncomSum + todayProductSalesSum,
       completedOrders: completedTodayCount,
       newCustomers: newCustomersCount,
       allOrders: allOrdersCount,
       finishedOrders: finishedCount,
       oldOrders: oldCount,
       totalCustomers: totalCustomersCount,
-      monthlyIncome: monthlySum,
+      monthlyIncome: monthlySum + monthlyProductSalesSum,
       todayExpenses: todayExpensesSum,
       todayRevenue: todayRevenueSum,
-      todayProfile: todayIncomSum - todayExpensesSum,
+      todayProfile: todayIncomSum + todayProductSalesSum - todayExpensesSum,
       todayAttendance: attendanceRows.filter((row) => row.date === today),
       yesterdayAttendance: attendanceRows.filter(
         (row) => row.date === yesterday,
