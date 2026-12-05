@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 
-import { getProfileByUserId } from "@/lib/auth/guard";
+import { getSessionProfile } from "@/lib/auth/guard";
 import { canAccessDashboard } from "@/lib/auth/roles";
 import { getDict } from "@/lib/i18n/get-dictionary";
 import { createClient } from "@/lib/supabase/server";
@@ -29,13 +29,8 @@ export async function increaseOrderCounterAction(
   const dict = await getDict();
   const supabase = await createClient();
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return { ok: false, error: dict.branchDetail.notAuthorized };
-
-  const profile = await getProfileByUserId(user.id);
-  if (!profile || !canAccessDashboard(profile.role)) {
+  const session = await getSessionProfile();
+  if (!session || !canAccessDashboard(session.profile.role)) {
     return { ok: false, error: dict.branchDetail.notAuthorized };
   }
 

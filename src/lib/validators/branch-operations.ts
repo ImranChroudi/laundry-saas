@@ -6,6 +6,9 @@ import type { Dict } from "@/lib/i18n/dictionaries";
 
 const uuid = z.string().uuid();
 
+/** Branch selection is explicit on the admin-wide catalog pages. */
+const branchId = (dict: Dict) => z.string().uuid(dict.catalog.branchRequired);
+
 const numberAmount = (dict: Dict) => ({
   error: dict.branchDetail.amountRequired,
 });
@@ -14,7 +17,7 @@ const numberAmount = (dict: Dict) => ({
 
 export function expenseSchema(dict: Dict) {
   return z.object({
-    branch_id: uuid,
+    branch_id: branchId(dict),
     amount: z
       .number(numberAmount(dict))
       .multipleOf(0.01, dict.branchDetail.amountMin)
@@ -40,7 +43,7 @@ export type ExpenseIdValues = z.infer<ReturnType<typeof expenseIdSchema>>;
 // ── Products ─────────────────────────────────────────────────────
 export function productSchema(dict: Dict) {
   return z.object({
-    branch_id: uuid,
+    branch_id: branchId(dict),
     name: z
       .string()
       .trim()
@@ -70,7 +73,7 @@ export type ProductIdValues = z.infer<ReturnType<typeof productIdSchema>>;
 
 export function employeeSchema(dict: Dict) {
   return z.object({
-    branch_id: uuid,
+    branch_id: branchId(dict),
     name: z
       .string()
       .trim()
@@ -104,7 +107,7 @@ export function setEmployeeActiveSchema() {
 
 export function serviceSchema(dict: Dict) {
   return z.object({
-    branch_id: uuid,
+    branch_id: branchId(dict),
     name: z
       .string()
       .trim()
@@ -186,6 +189,8 @@ export function orderSchema(dict: Dict) {
     delivery: z.boolean().default(false),
     delivery_price: z.number(numberAmount(dict)).multipleOf(0.01, dict.branchDetail.amountMin).min(0, dict.branchDetail.amountMin).max(1_000_000_000, dict.branchDetail.amountMax).default(0),
     delivery_address: z.string().trim().max(500, dict.branchDetail.noteMax).optional().nullable(),
+    // ISO timestamp chosen in the order form (nullable = no scheduled pickup).
+    pickup_at: z.string().trim().max(40, dict.branchDetail.noteMax).optional().nullable(),
     items: z.array(orderItemSchema(dict)).min(1, dict.orders.atLeastOneService),
     subtotal: z.number(numberAmount(dict)).multipleOf(0.01, dict.branchDetail.amountMin).min(0, dict.branchDetail.amountMin).max(1_000_000_000, dict.branchDetail.amountMax),
     total_price: z.number(numberAmount(dict)).multipleOf(0.01, dict.branchDetail.amountMin).min(0, dict.branchDetail.amountMin).max(1_000_000_000, dict.branchDetail.amountMax),

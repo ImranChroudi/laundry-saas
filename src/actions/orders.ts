@@ -187,6 +187,7 @@ export type OrderListItem = {
   delivery: boolean;
   delivery_price: number;
   delivery_address: string | null;
+  pickup_at: string | null;
   created_at: string;
   updated_at: string | null;
   completed_at: string | null;
@@ -207,6 +208,7 @@ export type OrderListItem = {
   }> | null;
   is_old: boolean;
   days_old: number;
+  is_late: boolean;
 };
 
 export type OrdersFilters = {
@@ -218,6 +220,7 @@ export type OrdersFilters = {
   dateTo?: string; // YYYY-MM-DD
   oldOnly?: boolean;
   deliveryOnly?: boolean;
+  lateOnly?: boolean;
   page?: number;
 };
 
@@ -304,9 +307,7 @@ export async function listOrdersAction(
     .from("orders")
     .select(
       `
-      id, order_number, customer_id, status, paid, payment_method,
-      subtotal, total_price, delivery, delivery_price, delivery_address,
-      created_at, updated_at, completed_at, customer_warned_at,
+      *,
       customers (name, phone, customer_number),
       employees (name),
       order_items (
@@ -344,6 +345,13 @@ export async function listOrdersAction(
   if (filters.deliveryOnly) {
     query = query.eq("delivery", true);
   }
+  if (filters.lateOnly) {
+    // Active orders (completed/cancelled are already excluded above) whose
+    // scheduled pickup time has already passed.
+    query = query
+      .not("pickup_at", "is", null)
+      .lt("pickup_at", new Date().toISOString());
+  }
 
   const { data, count, error } = await query
     .order("created_at", { ascending: false })
@@ -361,13 +369,18 @@ export async function listOrdersAction(
 
   const now = Date.now();
   const orders = (
-    (data ?? []) as unknown as Omit<OrderListItem, "is_old" | "days_old">[]
+    (data ?? []) as unknown as Omit<
+      OrderListItem,
+      "is_old" | "days_old" | "is_late"
+    >[]
   ).map((order) => {
     const age = now - new Date(order.created_at).getTime();
     return {
       ...order,
       is_old: age > 30 * DAY_MS,
       days_old: Math.max(1, Math.floor(age / DAY_MS)),
+      is_late:
+        !!order.pickup_at && new Date(order.pickup_at).getTime() < now,
     };
   });
 
@@ -449,6 +462,9 @@ export async function createOrderAction(
       delivery: parsed.data.delivery,
       delivery_price: parsed.data.delivery_price,
       delivery_address: parsed.data.delivery_address ?? null,
+      // Only send the column when a date is set: keeps orders working even
+      // before migration 0032 has been applied.
+      ...(parsed.data.pickup_at ? { pickup_at: parsed.data.pickup_at } : {}),
       subtotal,
       total_price: totalPrice,
     })
@@ -670,6 +686,7 @@ export async function updateOrderAction(
       delivery: parsed.data.delivery,
       delivery_price: parsed.data.delivery_price,
       delivery_address: parsed.data.delivery_address ?? null,
+      ...(parsed.data.pickup_at ? { pickup_at: parsed.data.pickup_at } : {}),
       subtotal,
       total_price: totalPrice,
       completed_at:
@@ -851,6 +868,7 @@ export async function getOrderAction(orderId: string): Promise<
         delivery: boolean;
         delivery_price: number;
         delivery_address: string | null;
+        pickup_at: string | null;
         subtotal: number;
         total_price: number;
         order_items: Array<{

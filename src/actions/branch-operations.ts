@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 
-import { getProfileByUserId } from "@/lib/auth/guard";
+import { getSessionProfile } from "@/lib/auth/guard";
 import { canOperate } from "@/lib/auth/roles";
 import { adjustBranchCash } from "@/lib/cash";
 import { getDict } from "@/lib/i18n/get-dictionary";
@@ -33,22 +33,20 @@ async function checkAdmin(): Promise<
   { ok: true } | { ok: false; error: string }
 > {
   const dict = await getDict();
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return { ok: false, error: dict.branchDetail.notAuthorized };
-
-  const profile = await getProfileByUserId(user.id);
-  if (!profile || !canOperate(profile.role)) {
+  const session = await getSessionProfile();
+  if (!session || !canOperate(session.profile.role)) {
     return { ok: false, error: dict.branchDetail.notAuthorized };
   }
   return { ok: true };
 }
 
-/** Branch detail page (cache revalidated after any mutation there). */
+/** Branch detail page + the admin-wide catalog pages. */
 function refreshBranch(branchId: string) {
   revalidatePath(`/admin/branches/${branchId}`);
+  revalidatePath("/admin/services");
+  revalidatePath("/admin/employees");
+  revalidatePath("/admin/expenses");
+  revalidatePath("/admin/products");
 }
 
 // ── Expenses ────────────────────────────────────────────────────────────────
@@ -103,12 +101,12 @@ export async function upsertExpenseAction(
   }
 
   if (deducted) {
-    const { data: user } = await supabase.auth.getUser();
+    const session = await getSessionProfile();
     await service.from("branch_cash_log").insert({
       branch_id: parsed.data.branch_id,
       amount: -Math.abs(parsed.data.amount),
       note: parsed.data.description,
-      created_by: user.user?.id ?? null,
+      created_by: session?.profile.id ?? null,
     });
   }
 
@@ -478,8 +476,8 @@ export async function adjustCashAction(
   if (!parsed.success) return { ok: false, error: dict.branchDetail.genericError };
 
   const supabase = await createClient();
-  const { data: user } = await supabase.auth.getUser();
-  if (!user.user) {
+  const session = await getSessionProfile();
+  if (!session) {
     return { ok: false, error: dict.branchDetail.notAuthorized };
   }
 
@@ -489,7 +487,7 @@ export async function adjustCashAction(
     const { data: access } = await supabase
       .from("branch_user_access")
       .select("branch_id")
-      .eq("user_id", user.user.id)
+      .eq("user_id", session.profile.id)
       .eq("branch_id", parsed.data.branch_id)
       .maybeSingle();
     if (!access) {
@@ -510,7 +508,7 @@ export async function adjustCashAction(
     branch_id: parsed.data.branch_id,
     amount: delta,
     note: parsed.data.note?.trim() || null,
-    created_by: user.user.id,
+    created_by: session.profile.id,
   });
   if (logError) {
     // Compensate the balance so it stays consistent with the missing log entry

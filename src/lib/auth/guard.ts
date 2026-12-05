@@ -1,3 +1,6 @@
+import "server-only";
+
+import { auth, currentUser } from "@clerk/nextjs/server";
 import { redirect } from "next/navigation";
 
 import {
@@ -10,8 +13,57 @@ import {
   type Role,
 } from "@/lib/auth/roles";
 import { createClient } from "@/lib/supabase/server";
+import { createServiceClient } from "@/lib/supabase/service";
+import type { Database } from "@/types/database";
 
-export type PendingLoginState = "pending" | "expired" | "none";
+type ProfileRow = Database["public"]["Tables"]["profiles"]["Row"];
+
+/** Columns + the tenant status used to block suspended organizations. */
+const PROFILE_SELECT = "*, organizations(subscription_status)";
+
+type ProfileWithOrganization = ProfileRow & { organizations?: unknown };
+
+/** `paused`/`canceled`/… organizations cannot use the app; super admins can. */
+function organizationAllowsLogin(profile: ProfileWithOrganization): boolean {
+  if (profile.role === ROLE.SUPER_ADMIN) return true;
+
+  const organization = profile.organizations;
+  if (!organization) return true;
+
+  const record = Array.isArray(organization) ? organization[0] : organization;
+  const status =
+    record && typeof record === "object"
+      ? (record as { subscription_status?: unknown }).subscription_status
+      : undefined;
+
+  // Unknown/missing status: let the profile through (the row predates the
+  // tenant column or the embed was not selected).
+  if (typeof status !== "string") return true;
+  return status === "active" || status === "trialing";
+}
+
+function organizationBlockedLog(profile: ProfileWithOrganization): void {
+  const organization = profile.organizations;
+  const record = Array.isArray(organization) ? organization[0] : organization;
+  const status =
+    record && typeof record === "object"
+      ? (record as { subscription_status?: unknown }).subscription_status
+      : undefined;
+  console.warn(
+    `[auth] organization ${profile.organization_id} is not active (${String(status)}); access denied.`
+  );
+}
+
+/**
+ * A Clerk session resolved to the application's `profiles` row.
+ * `profile.id` is the application identity used by every FK in the schema;
+ * it is NOT the Clerk user id (that lives in `profile.clerk_id`).
+ */
+export type SessionProfile = {
+  clerkUserId: string;
+  email: string | null;
+  profile: ProfileRow;
+};
 
 export type AdminAccess = {
   /** Branch ids the profile may operate on (super_admin = global). */
@@ -25,76 +77,140 @@ export type AdminUser = {
     role: Role;
     full_name: string;
     is_active: boolean;
+    organization_id: string;
   };
   /** Branch scope this admin may operate with (mirrors SQL has_branch_access). */
   access: AdminAccess;
 };
 
-export async function getCurrentUser() {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  return user;
-}
-
-export async function getProfileByUserId(userId: string) {
-  const supabase = await createClient();
-  const { data: profile } = await supabase
-    .from("profiles")
-    .select("id, role, full_name, is_active")
-    .eq("id", userId)
-    .maybeSingle();
-  return profile;
-}
+// ── Session → profile resolution ─────────────────────────────────────────────
 
 /**
- * The login_codes row is the source of truth for the 2FA gate:
- * an unverified, unexpired code = the user's login is NOT complete.
+ * Resolve the signed-in Clerk user to a `profiles` row.
+ *
+ * Uses the service-role client on purpose: the very first lookup happens
+ * before `profiles.clerk_id` is set, so the RLS helper `current_profile_id()`
+ * cannot resolve the user yet. Once linked, later requests resolve through the
+ * normal (RLS-scoped) client.
+ *
+ * A profile is only linked automatically when an administrator pre-provisioned
+ * it with the same e-mail address. Clerk sign-ups therefore cannot grant
+ * themselves access.
  */
-export async function pendingLoginState(userId: string): Promise<PendingLoginState> {
-  const supabase = await createClient();
-  const { data: code } = await supabase
-    .from("login_codes")
-    .select("id, expires_at")
-    .eq("user_id", userId)
-    .is("verified_at", null)
-    .order("created_at", { ascending: false })
-    .limit(1)
-    .maybeSingle();
-
-  if (!code) return "none";
-  return new Date(code.expires_at) > new Date() ? "pending" : "expired";
+export async function getSessionProfile(): Promise<SessionProfile | null> {
+  const { userId } = await auth();
+  if (!userId) return null;
+  return resolveProfileForClerkUser(userId);
 }
 
-/** Gate for all /admin/**: authenticated + authorized role + no pending 2FA. */
+async function resolveProfileForClerkUser(
+  clerkUserId: string
+): Promise<SessionProfile | null> {
+  const service = createServiceClient();
+
+  const { data: linked, error: linkedError } = await service
+    .from("profiles")
+    .select(PROFILE_SELECT)
+    .eq("clerk_id", clerkUserId)
+    .maybeSingle();
+
+  if (linkedError) {
+    console.error("[auth] profile lookup by clerk_id failed:", linkedError);
+    return null;
+  }
+  if (linked) {
+    if (!organizationAllowsLogin(linked)) {
+      organizationBlockedLog(linked);
+      return null;
+    }
+    return { clerkUserId, email: linked.email, profile: linked };
+  }
+
+  // First sign-in: link a pre-provisioned profile by e-mail.
+  const user = await currentUser();
+  const email =
+    user?.primaryEmailAddress?.emailAddress ??
+    user?.emailAddresses?.[0]?.emailAddress ??
+    null;
+  if (!email) return null;
+
+  const pattern = email.replace(/[\\%_]/g, (char) => `\\${char}`);
+  const { data: byEmailRows, error: emailError } = await service
+    .from("profiles")
+    .select(PROFILE_SELECT)
+    .is("clerk_id", null)
+    .ilike("email", pattern)
+    .limit(2);
+
+  if (emailError) {
+    console.error("[auth] profile lookup by email failed:", emailError);
+    return null;
+  }
+
+  // Only auto-link an unambiguous match. The same e-mail can legitimately
+  // exist in two organizations, and silently picking one would cross tenants;
+  // an administrator must set `clerk_id` explicitly in that case.
+  if (!byEmailRows || byEmailRows.length !== 1) {
+    if (byEmailRows && byEmailRows.length > 1) {
+      console.error(
+        "[auth] refusing to auto-link: e-mail matches multiple profiles:",
+        email
+      );
+    }
+    return null;
+  }
+
+  const byEmail = byEmailRows[0];
+
+  if (!organizationAllowsLogin(byEmail)) {
+    organizationBlockedLog(byEmail);
+    return null;
+  }
+
+  const { data: updated, error: linkError } = await service
+    .from("profiles")
+    .update({ clerk_id: clerkUserId, email })
+    .eq("id", byEmail.id)
+    .select(PROFILE_SELECT)
+    .single();
+
+  if (linkError) {
+    console.error("[auth] failed to link Clerk user to profile:", linkError);
+    return null;
+  }
+
+  if (!organizationAllowsLogin(updated)) {
+    organizationBlockedLog(updated);
+    return null;
+  }
+
+  return { clerkUserId, email, profile: updated };
+}
+
+// ── Admin guards ─────────────────────────────────────────────────────────────
+
+/** Gate for all /admin/**: authenticated + authorized role. */
 export async function requireAdmin(): Promise<AdminUser> {
-  const supabase = await createClient();
+  const session = await getSessionProfile();
+  if (!session) redirect("/login");
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) redirect("/login");
-
-  const profile = await getProfileByUserId(user.id);
-  if (!profile || !canAccessDashboard(profile.role)) {
-    await supabase.auth.signOut();
-    redirect("/login");
+  const { profile } = session;
+  if (!profile.is_active || !canAccessDashboard(profile.role)) {
+    redirect("/login?error=no_access");
   }
 
-  const state = await pendingLoginState(user.id);
-  if (state === "pending") redirect("/verify");
-  if (state === "expired") {
-    await supabase.auth.signOut();
-    redirect("/login");
-  }
-
-  const adminAccess = await buildAdminAccess(profile);
+  const access = await buildAdminAccess(profile);
 
   return {
-    user: { id: user.id, email: user.email },
-    profile,
-    access: adminAccess,
+    user: { id: profile.id, email: session.email },
+    profile: {
+      id: profile.id,
+      role: profile.role,
+      full_name: profile.full_name,
+      is_active: profile.is_active,
+      organization_id: profile.organization_id,
+    },
+    access,
   };
 }
 
@@ -134,23 +250,39 @@ export function canAccessBranch(
 
 /**
  * Gate for /admin/**: requireAdmin but only for a restricted role set.
- * Defaults to the dashboard roles (super_admin/admin/accountant). Throws a
- * redirect to /login for non-authorized roles.
+ * Defaults to the dashboard roles (super_admin/admin/accountant).
  */
 export async function requireRole(
   allowed?: readonly Role[]
 ): Promise<AdminUser> {
   const session = await requireAdmin();
   if (allowed && !(allowed as readonly string[]).includes(session.profile.role)) {
-    redirect("/login");
+    redirect("/login?error=no_access");
   }
   return session;
 }
 
 /** Gate restricted to active super admins (user management, counters...). */
 export async function requireSuperAdmin(): Promise<AdminUser> {
-  const session = await requireRole([ROLE.SUPER_ADMIN]);
+  return requireRole([ROLE.SUPER_ADMIN]);
+}
+
+/**
+ * Gate for the `/super-admin/**` section.
+ * Non-super-admins are sent to their own dashboard instead of the login
+ * "no access" screen (they are valid users, just in the wrong area).
+ */
+export async function requireSuperAdminArea(): Promise<AdminUser> {
+  const session = await requireAdmin();
+  if (session.profile.role !== ROLE.SUPER_ADMIN) redirect("/admin");
   return session;
+}
+
+/** Canonical home path for a signed-in role (used after login/redirects). */
+export function roleHomePath(role: Role): "/super-admin" | "/admin" | "/branch" {
+  if (role === ROLE.SUPER_ADMIN) return "/super-admin";
+  if (canAccessDashboard(role)) return "/admin";
+  return "/branch";
 }
 
 /** Gate restricted to super_admin + admin (reports, operational dashboards). */
@@ -163,46 +295,33 @@ export async function requireFinancial(): Promise<AdminUser> {
   return requireRole([ROLE.SUPER_ADMIN, ROLE.ADMIN, ROLE.ACCOUNTANT]);
 }
 
-export async function redirectIfAuthenticated(): Promise<void> {
-  const supabase = await createClient();
+// ── Public / auth pages ──────────────────────────────────────────────────────
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return;
+export type AuthRedirectState = "anonymous" | "no_access";
 
-  const profile = await getProfileByUserId(user.id);
-  const state = await pendingLoginState(user.id);
+/**
+ * Used by public auth pages. Returns:
+ *   * "anonymous" — no Clerk session, render the sign-in UI.
+ *   * "no_access" — signed in but the profile is inactive / not allowed to log
+ *     in: render a sign-out prompt.
+ * A valid session never returns; it redirects to the role's home. A signed-in
+ * user without any profile is sent to `/onboarding` to create an organization.
+ */
+export async function redirectIfAuthenticated(): Promise<AuthRedirectState> {
+  const { userId } = await auth();
+  if (!userId) return "anonymous";
 
-  if (state === "pending") redirect("/verify");
-  if (profile && canAccessDashboard(profile.role)) redirect("/admin");
-  if (profile && isBranchEmployee(profile.role)) redirect("/branch");
+  const session = await getSessionProfile();
+  if (!session) redirect("/onboarding");
 
-  await supabase.auth.signOut();
-  redirect("/login");
-}
-
-/** Verify page: must have an active session heading to a pending 2FA. */
-export async function requirePendingVerification(): Promise<{ email: string }> {
-  const supabase = await createClient();
-
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) redirect("/login");
-
-  const profile = await getProfileByUserId(user.id);
-  if (!profile || !canLogin(profile.role)) {
-    await supabase.auth.signOut();
-    redirect("/login");
+  if (!session.profile.is_active || !canLogin(session.profile.role)) {
+    return "no_access";
   }
 
-  if ((await pendingLoginState(user.id)) === "none") {
-    redirect(isBranchEmployee(profile.role) ? "/branch" : "/admin");
-  }
-
-  return { email: user.email ?? "" };
+  redirect(roleHomePath(session.profile.role));
 }
+
+// ── Branch employee guard ────────────────────────────────────────────────────
 
 export type BranchEmployeeRow = {
   id: string;
@@ -213,7 +332,12 @@ export type BranchEmployeeRow = {
 
 export type BranchUserSession = {
   user: { id: string; email?: string | null };
-  profile: { id: string; role: Role; full_name: string };
+  profile: {
+    id: string;
+    role: Role;
+    full_name: string;
+    organization_id: string;
+  };
   branch: {
     id: string;
     name: string;
@@ -227,58 +351,36 @@ export type BranchUserSession = {
 };
 
 /**
- * Gate for `/branch/**`: authenticated branch_employee with no pending 2FA
- * and an assigned (non-deleted) branch.
+ * Gate for `/branch/**`: authenticated branch_employee with an assigned
+ * (non-deleted) branch.
  */
 export async function requireBranch(): Promise<BranchUserSession> {
+  const session = await getSessionProfile();
+  if (!session) redirect("/login");
+
+  const { profile } = session;
+  if (!profile.is_active) redirect("/login?error=no_access");
+  if (canAccessDashboard(profile.role)) redirect(roleHomePath(profile.role));
+  if (!isBranchEmployee(profile.role)) redirect("/login?error=no_access");
+
   const supabase = await createClient();
-
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) redirect("/login");
-
-  const profile = await getProfileByUserId(user.id);
-  if (!profile) {
-    await supabase.auth.signOut();
-    redirect("/login");
-  }
-
-  if (canAccessDashboard(profile.role)) redirect("/admin");
-  if (!isBranchEmployee(profile.role)) {
-    await supabase.auth.signOut();
-    redirect("/login");
-  }
-
-  const state = await pendingLoginState(user.id);
-  if (state === "pending") redirect("/verify");
-  if (state === "expired") {
-    await supabase.auth.signOut();
-    redirect("/login");
-  }
 
   const { data: access } = await supabase
     .from("branch_user_access")
     .select("branch_id")
-    .eq("user_id", user.id)
+    .eq("user_id", profile.id)
     .maybeSingle();
 
-  let branch: {
-    id: string;
-    name: string;
-    email: string;
-    phone: string | null;
-    cash_balance: number;
-    is_active: boolean;
-    timezone: string | null;
-  } | null = null;
+  const branchId = access?.branch_id ?? profile.branch_id ?? null;
+
+  let branch: BranchUserSession["branch"] = null;
   let employees: BranchEmployeeRow[] = [];
 
-  if (access) {
+  if (branchId) {
     const { data: branchRow } = await supabase
       .from("branches")
       .select("id, name, email, phone, cash_balance, is_active, timezone")
-      .eq("id", access.branch_id)
+      .eq("id", branchId)
       .is("deleted_at", null)
       .maybeSingle();
     if (branchRow) {
@@ -296,8 +398,9 @@ export async function requireBranch(): Promise<BranchUserSession> {
       employees = crew ?? [];
     }
   }
+
   return {
-    user: { id: user.id, email: user.email },
+    user: { id: profile.id, email: session.email },
     profile,
     branch,
     employees,

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 
 import { requireOperational } from "@/lib/auth/guard";
+import { requireFeature } from "@/lib/features-server";
 import { getDict } from "@/lib/i18n/get-dictionary";
 import { createClient } from "@/lib/supabase/server";
 
@@ -17,6 +18,9 @@ export default async function AdminReportsPage() {
     requireOperational(),
     getDict(),
   ]);
+  await requireFeature(session.profile.organization_id, "reports", {
+    role: session.profile.role,
+  });
 
   const supabase = await createClient();
   const scope = session.access.branchScope;

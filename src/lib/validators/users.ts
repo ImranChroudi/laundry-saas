@@ -43,7 +43,7 @@ export function createUserSchema(dict: Dict) {
       .min(1, dict.validation.emailRequired)
       .email(dict.validation.emailInvalid)
       .toLowerCase(),
-    password: z.string().min(8, dict.userManagement.passwordMin),
+    password: z.string().min(15, dict.userManagement.passwordMin),
     role: z.enum(MANAGED_ROLES),
     branchIds: branchIds(dict),
   });

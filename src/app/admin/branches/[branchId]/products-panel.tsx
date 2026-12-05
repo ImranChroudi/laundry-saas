@@ -1,17 +1,21 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Pencil, Plus, Trash2, Upload } from "lucide-react";
+import { Pencil, Plus, Trash2, Upload, TriangleAlert } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { type DefaultValues, type UseFormReturn } from "react-hook-form";
 import { toast } from "sonner";
 
 import {
-  restoreProductAction,
   softDeleteProductAction,
   updateProductAction,
   upsertProductAction,
 } from "@/actions/branch-operations";
+import {
+  BranchSelect,
+  type BranchOption,
+} from "@/components/admin/branch-select";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -24,6 +28,7 @@ import {
 } from "@/components/ui/table";
 import { formatMoney } from "@/lib/format";
 import { resizeImage } from "@/lib/image";
+import { isLowStock } from "@/lib/inventory";
 import { createClient } from "@/lib/supabase/client";
 import type { Dict } from "@/lib/i18n/dictionaries";
 import {
@@ -39,58 +44,91 @@ import { usePagedRows } from "./use-paged-rows";
 
 const PAGE_SIZE = 8;
 
+/** Built outside the component so render stays pure (unique upload path). */
+function productPhotoPath(branchId: string, ext: string) {
+  return `${branchId || "misc"}/${Date.now()}.${ext}`;
+}
+
 export function ProductsPanel({
-  // debug
   dict,
   branchId,
   products,
+  branches,
+  lowStockEnabled = true,
 }: {
   dict: Dict;
-  branchId: string;
+  branchId?: string;
   products: ProductRow[];
+  branches?: BranchOption[];
+  lowStockEnabled?: boolean;
 }) {
-
-  console.log("products panel", products);
   const [formOpen, setFormOpen] = useState(false);
+  const [branchFilter, setBranchFilter] = useState("all");
+  const [lowOnly, setLowOnly] = useState(false);
   const [editing, setEditing] = useState<ProductRow | null>(null);
   const [toDelete, setToDelete] = useState<ProductRow | null>(null);
   const [uploading, setUploading] = useState(false);
 
+  const multiBranch = !!branches && branches.length > 0;
+  const branchNames = useMemo(
+    () => new Map((branches ?? []).map((branch) => [branch.id, branch.name])),
+    [branches],
+  );
+  const scoped = useMemo(
+    () =>
+      multiBranch && branchFilter !== "all"
+        ? products.filter((p) => p.branch_id === branchFilter)
+        : products,
+    [products, branchFilter, multiBranch],
+  );
+
   const rows = useMemo(
-    () => products.filter((p) => !p.is_deleted),
-    [products]
+    () =>
+      scoped.filter(
+        (p) => !p.is_deleted && (!lowOnly || isLowStock(p.quantity))
+      ),
+    [scoped, lowOnly]
   );
 
   const { setPage, pageCount, safePage, visible } = usePagedRows(rows, PAGE_SIZE);
-  useEffect(() => { setPage(1); }, [products.length, setPage]);
+  useEffect(() => { setPage(1); }, [rows.length, setPage]);
+
+  const defaultBranchId =
+    branchFilter !== "all"
+      ? branchFilter
+      : (branchId ?? (branches?.length === 1 ? branches[0].id : ""));
 
   const initialValues = useMemo<DefaultValues<ProductValues>>(
     () =>
       editing
         ? {
-            branch_id: branchId,
+            branch_id: editing.branch_id,
             name: editing.name,
             price: editing.price,
             quantity: editing.quantity,
             photo_url: editing.photo_url ?? "",
           }
         : {
-            branch_id: branchId,
+            branch_id: defaultBranchId,
             name: "",
             price: undefined,
             quantity: 0,
             photo_url: "",
           },
-    [editing, branchId]
+    [editing, defaultBranchId]
   );
 
-  async function handleUpload(file: File, onChange: (url: string) => void) {
+  async function handleUpload(
+    file: File,
+    targetBranchId: string,
+    onChange: (url: string) => void
+  ) {
     setUploading(true);
     try {
       const blob = await resizeImage(file, 800, 0.6);
       const supabase = createClient();
       const ext = blob.type === "image/avif" ? "avif" : blob.type === "image/webp" ? "webp" : "jpg";
-      const path = `${branchId}/${Date.now()}.${ext}`;
+      const path = productPhotoPath(targetBranchId, ext);
       const { error } = await supabase.storage
         .from("product-photos")
         .upload(path, blob, { contentType: blob.type, upsert: true });
@@ -111,15 +149,47 @@ export function ProductsPanel({
       <CrudPanel
         dict={dict}
         toolbar={
-          <Button
-            onClick={() => {
-              setEditing(null);
-              setFormOpen(true);
-            }}
-          >
-            <Plus />
-            {dict.branchDetail.addProduct ?? "Add product"}
-          </Button>
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            {multiBranch ? (
+              <div className="w-full sm:w-52">
+                <BranchSelect
+                  value={branchFilter}
+                  onChange={(value) => {
+                    setBranchFilter(value);
+                    setPage(1);
+                  }}
+                  branches={branches}
+                  allLabel={dict.catalog.allBranches}
+                  placeholder={dict.catalog.chooseBranch}
+                />
+              </div>
+            ) : (
+              <span />
+            )}
+            <div className="flex flex-wrap items-center gap-2">
+              {lowStockEnabled ? (
+                <Button
+                  variant={lowOnly ? "default" : "outline"}
+                  onClick={() => {
+                    setLowOnly((value) => !value);
+                    setPage(1);
+                  }}
+                >
+                  <TriangleAlert />
+                  {dict.branchDetail.lowStockFilter}
+                </Button>
+              ) : null}
+              <Button
+                onClick={() => {
+                  setEditing(null);
+                  setFormOpen(true);
+                }}
+              >
+                <Plus />
+                {dict.branchDetail.addProduct ?? "Add product"}
+              </Button>
+            </div>
+          </div>
         }
         empty={products.length === 0}
         emptyState={
@@ -128,6 +198,13 @@ export function ProductsPanel({
               {dict.branchDetail.productsEmpty ?? "No products"}
             </p>
           </div>
+        }
+        noResults={
+          rows.length === 0 ? (
+            <p className="text-muted-foreground py-8 text-center text-sm">
+              {dict.branchDetail.noResults}
+            </p>
+          ) : undefined
         }
         page={safePage}
         pageCount={pageCount}
@@ -139,6 +216,9 @@ export function ProductsPanel({
               <TableRow>
                 <TableHead>{dict.branchDetail.productPhoto}</TableHead>
                 <TableHead>{dict.branchDetail.productName}</TableHead>
+                {multiBranch ? (
+                  <TableHead>{dict.catalog.branch}</TableHead>
+                ) : null}
                 <TableHead>{dict.branchDetail.price}</TableHead>
                 <TableHead>{dict.orders.quantity}</TableHead>
                 <TableHead className="text-end">{dict.branches.actions}</TableHead>
@@ -156,8 +236,29 @@ export function ProductsPanel({
                     )}
                   </TableCell>
                   <TableCell className="font-medium">{p.name}</TableCell>
+                  {multiBranch ? (
+                    <TableCell className="text-muted-foreground text-sm">
+                      {branchNames.get(p.branch_id) ?? "—"}
+                    </TableCell>
+                  ) : null}
                   <TableCell dir="ltr">{formatMoney(dict, p.price)}</TableCell>
-                  <TableCell>{p.quantity}</TableCell>
+                  <TableCell>
+                    <span
+                      className={
+                        lowStockEnabled && isLowStock(p.quantity)
+                          ? "text-destructive font-semibold"
+                          : ""
+                      }
+                    >
+                      {p.quantity}
+                    </span>
+                    {lowStockEnabled && isLowStock(p.quantity) ? (
+                      <Badge variant="destructive" className="ms-2 gap-1">
+                        <TriangleAlert className="size-3" />
+                        {dict.branchDetail.lowStock}
+                      </Badge>
+                    ) : null}
+                  </TableCell>
                   <TableCell className="text-end">
                     <Button
                       variant="ghost"
@@ -205,8 +306,14 @@ export function ProductsPanel({
             form={form}
             dict={dict}
             uploading={uploading}
+            branches={branches}
+            editing={editing !== null}
             onUpload={(file) =>
-              handleUpload(file, (url) => form.setValue("photo_url", url))
+              handleUpload(
+                file,
+                form.getValues("branch_id"),
+                (url) => form.setValue("photo_url", url)
+              )
             }
           />
         )}
@@ -221,7 +328,7 @@ export function ProductsPanel({
         onConfirm={() => {
           const row = toDelete;
           if (!row) return Promise.resolve({ ok: false, error: "" });
-          return softDeleteProductAction({ id: row.id, branch_id: branchId });
+          return softDeleteProductAction({ id: row.id, branch_id: row.branch_id });
         }}
         success={dict.branchDetail.productDeleted}
       />
@@ -234,14 +341,37 @@ function ProductFormFields({
   dict,
   uploading,
   onUpload,
+  branches,
+  editing,
 }: {
   form: UseFormReturn<ProductValues>;
   dict: Dict;
   uploading: boolean;
   onUpload: (file: File) => void;
+  branches?: BranchOption[];
+  editing: boolean;
 }): ReactNode {
   return (
     <>
+      {branches ? (
+        <div className="grid gap-2">
+          <label className="text-sm font-medium">{dict.catalog.branch}</label>
+          <BranchSelect
+            value={form.watch("branch_id") ?? ""}
+            onChange={(value) =>
+              form.setValue("branch_id", value, { shouldValidate: true })
+            }
+            branches={branches}
+            placeholder={dict.catalog.chooseBranch}
+            disabled={editing}
+          />
+          {branches.length === 0 ? (
+            <p className="text-muted-foreground text-xs">
+              {dict.branches.noBranches}
+            </p>
+          ) : null}
+        </div>
+      ) : null}
       <div className="grid gap-2">
         <label className="text-sm font-medium">{dict.branchDetail.productName}</label>
         <Input {...form.register("name")} />

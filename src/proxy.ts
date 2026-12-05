@@ -1,49 +1,22 @@
-import { NextResponse, type NextRequest } from "next/server";
-
-import { createServerClient } from "@supabase/ssr";
-
-import { AUTH_COOKIE_OPTIONS } from "@/lib/supabase/cookie-options";
+import { clerkMiddleware } from "@clerk/nextjs/server";
 
 /**
  * Next 16 "proxy" (formerly middleware).
- * Runs the Supabase session-refresh loop on every request so the access
- * token cookie stays freshcars. Real role-based route guarding is enforced
- * per-route via RLS + server side checks; this only handles cookie refresh.
+ *
+ * Clerk owns the session: `clerkMiddleware()` validates the session cookie and
+ * exposes the auth context to server components/actions via `auth()`.
+ *
+ * Route-level authorization is enforced in `src/lib/auth/guard.ts` (it needs a
+ * database lookup to resolve the Clerk user to a `profiles` row, which is too
+ * expensive to do in the proxy). This proxy only handles Clerk's session
+ * handshake and cookie refresh.
  */
-export async function proxy(request: NextRequest) {
-  let response = NextResponse.next({ request });
+export const proxy = clerkMiddleware();
 
-  const supabase = createServerClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-    {
-      cookieOptions: AUTH_COOKIE_OPTIONS,
-      cookies: {
-        getAll() {
-          return request.cookies.getAll();
-        },
-        setAll(cookiesToSet) {
-          cookiesToSet.forEach(({ name, value }) =>
-            request.cookies.set(name, value)
-          );
-          response = NextResponse.next({ request });
-          cookiesToSet.forEach(({ name, value, options }) =>
-            response.cookies.set(name, value, options)
-          );
-        },
-      },
-    }
-  );
-
-  // IMPORTANT: do not run code between createServerClient and getUser()
-  await supabase.auth.getUser();
-
-  return response;
-}
-
-// Run on everything except static assets & Next internals
+// Run on every route except Next internals and static assets.
 export const config = {
   matcher: [
-    "/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)",
+    "/((?!_next|[^?]*\\.(?:html?|css|js(?!on)|jpe?g|webp|png|gif|svg|ttf|woff2?|ico|csv|docx?|xlsx?|zip|webmanifest)).*)",
+    "/(api|trpc)(.*)",
   ],
 };

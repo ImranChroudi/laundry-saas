@@ -1,5 +1,6 @@
 import { requireBranch } from "@/lib/auth/guard";
 import { branchLocalDate } from "@/lib/dates";
+import { getEnabledFeatures } from "@/lib/features-server";
 import { getDict } from "@/lib/i18n/get-dictionary";
 import { createClient } from "@/lib/supabase/server";
 

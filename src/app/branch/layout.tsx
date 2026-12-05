@@ -1,5 +1,6 @@
 import { BranchNav } from "@/components/branch/branch-nav";
 import { requireBranch } from "@/lib/auth/guard";
+import { getEnabledFeatures } from "@/lib/features-server";
 import { getDict } from "@/lib/i18n/get-dictionary";
 
 /**
@@ -18,12 +19,21 @@ export default async function BranchLayout({
   children: React.ReactNode;
 }) {
   const [session, dict] = await Promise.all([requireBranch(), getDict()]);
+  const features = await getEnabledFeatures(
+    session.profile.organization_id,
+    session.profile.role
+  );
+
   return (
     <div className="flex min-h-dvh flex-col lg:flex-row">
       <main className="order-2 mx-auto w-full min-w-0 max-w-5xl flex-1 px-4 py-6 pb-24 sm:px-6 sm:py-8 sm:pb-24 lg:order-first lg:pb-8">
         {children}
       </main>
-      <BranchNav dict={dict} branchName={session.branch?.name ?? null} />
+      <BranchNav
+        dict={dict}
+        branchName={session.branch?.name ?? null}
+        features={features}
+      />
     </div>
   );
 }

@@ -6,6 +6,7 @@ import type { BranchSectionErrors } from "./branch-detail-board";
 import type { AttendanceRow, RecentOrderRow, CounterRow } from "./types";
 
 import { requireOperational, canAccessBranch } from "@/lib/auth/guard";
+import { getEnabledFeatures } from "@/lib/features-server";
 import { utcToday, utcYesterday } from "@/lib/dates";
 import { getDict } from "@/lib/i18n/get-dictionary";
 import { createClient } from "@/lib/supabase/server";
@@ -26,6 +27,10 @@ export default async function BranchDetailPage({
   const session = await requireOperational();
   if (!canAccessBranch(session, branchId)) notFound();
   const dict = await getDict();
+  const enabledFeatures = await getEnabledFeatures(
+    session.profile.organization_id,
+    session.profile.role
+  );
 
   const supabase = await createClient();
 
@@ -204,6 +209,7 @@ export default async function BranchDetailPage({
     <BranchDetailBoard
       dict={dict}
       branch={branch}
+      enabledFeatures={enabledFeatures}
       employees={employeesResult.data ?? []}
       services={servicesResult?.data ?? []}
       expenses={expensesResult.data ?? []}

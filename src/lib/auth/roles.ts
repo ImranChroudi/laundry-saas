@@ -90,10 +90,4 @@ export function isBranchEmployee(role: Role | null | undefined): boolean {
   return role === ROLE.BRANCH_EMPLOYEE;
 }
 
-// 2FA verification code
-export const AUTH_CODE = {
-  LENGTH: 6,
-  TTL_MS: 5 * 60 * 1000, // 5 minutes
-  MAX_ATTEMPTS: 5,
-  RESEND_COOLDOWN_MS: 60 * 1000, // 1 minute
-} as const;
+// (2FA is now handled by Clerk — see src/app/(auth)/login/page.tsx)

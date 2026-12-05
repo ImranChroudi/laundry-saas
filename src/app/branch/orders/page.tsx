@@ -1,5 +1,6 @@
 import { requireBranch } from "@/lib/auth/guard";
 import { assertBranchReadyForOrder } from "@/lib/attendance";
+import { getEnabledFeatures } from "@/lib/features-server";
 import { getDict } from "@/lib/i18n/get-dictionary";
 import { createClient } from "@/lib/supabase/server";
 import { listOrdersAction } from "@/actions/orders";
@@ -21,6 +22,10 @@ export default async function OrdersPage() {
 
   const supabase = await createClient();
   const branchId = session.branch.id;
+  const features = await getEnabledFeatures(
+    session.profile.organization_id,
+    session.profile.role
+  );
 
   // First page (10 orders) is fetched on the server; filtering and paging
   // after that go through listOrdersAction.
@@ -62,6 +67,7 @@ export default async function OrdersPage() {
       employeeId={session.profile.id}
       employeePhones={employeePhones}
       canAddOrder={ready.ok}
+      features={features}
     />
   );
 }

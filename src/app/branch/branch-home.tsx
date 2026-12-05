@@ -18,10 +18,10 @@ import Link from "next/link";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
 
-import { signOutAction } from "@/actions/auth";
 import { checkInAction, checkOutAction } from "@/actions/attendance";
 import { createProductSaleAction } from "@/actions/orders";
 import { useRouter } from "next/navigation";
+import { useSignOut } from "@/components/auth/use-sign-out";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -92,6 +92,7 @@ export function BranchHome({
   employees,
   todayAttendance,
   products,
+  features = [],
 }: {
   dict: Dict;
   userName: string;
@@ -100,8 +101,11 @@ export function BranchHome({
   employees: BranchHomeEmployee[];
   todayAttendance: BranchHomeAttendance[];
   products: BranchHomeProduct[];
+  features?: string[];
 }) {
+  const productsEnabled = features.includes("products");
   const router = useRouter();
+  const signOut = useSignOut(dict.common.signOutError);
   const [matricule, setMatricule] = useState("");
   const [active, setActive] = useState<{
     matricule: string;
@@ -206,7 +210,7 @@ export function BranchHome({
 
   function onLogout() {
     startTransition(async () => {
-      await signOutAction();
+      await signOut();
     });
   }
 
@@ -220,9 +224,14 @@ export function BranchHome({
   return (
     <div className="grid gap-5">
       {branch ? (
-        <div className="grid gap-6 md:grid-cols-2">
+        <div
+          className={
+            productsEnabled ? "grid gap-6 md:grid-cols-2" : "grid gap-6"
+          }
+        >
           {/* Products side (fast access) */}
-          <section className="space-y-3 max-h-[70vh] overflow-y-scroll">
+          {productsEnabled ? (
+            <section className="space-y-3 max-h-[70vh] overflow-y-scroll">
             <h2 className="text-lg font-semibold">المنتجات (وصول سريع)</h2>
             <div className="grid gap-3 sm:grid-cols-2">
               {products.map((p) => (
@@ -267,7 +276,8 @@ export function BranchHome({
                 <p className="text-sm text-muted-foreground">لا توجد منتجات</p>
               ) : null}
             </div>
-          </section>
+            </section>
+          ) : null}
 
           {/* Actions side */}
           <section className="space-y-4">

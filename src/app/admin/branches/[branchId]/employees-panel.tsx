@@ -10,6 +10,10 @@ import {
   updateEmployeeAction,
   upsertEmployeeAction,
 } from "@/actions/branch-operations";
+import {
+  BranchSelect,
+  type BranchOption,
+} from "@/components/admin/branch-select";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -58,32 +62,58 @@ export function EmployeesPanel({
   dict,
   branchId,
   employees,
+  branches,
 }: {
   dict: Dict;
-  branchId: string;
+  branchId?: string;
   employees: EmployeeRow[];
+  branches?: BranchOption[];
 }) {
   const [formOpen, setFormOpen] = useState(false);
+  const [branchFilter, setBranchFilter] = useState("all");
   const [editing, setEditing] = useState<EmployeeRow | null>(null);
   const [toToggle, setToToggle] = useState<EmployeeRow | null>(null);
   const toToggleTarget = !toToggle?.is_active;
 
+  const multiBranch = !!branches && branches.length > 0;
+  const branchNames = useMemo(
+    () => new Map((branches ?? []).map((branch) => [branch.id, branch.name])),
+    [branches],
+  );
+  const scoped = useMemo(
+    () =>
+      multiBranch && branchFilter !== "all"
+        ? employees.filter((e) => e.branch_id === branchFilter)
+        : employees,
+    [employees, branchFilter, multiBranch],
+  );
+
   const { setPage, pageCount, safePage, visible } = usePagedRows(
-    employees,
+    scoped,
     PAGE_SIZE
   );
+
+  const defaultBranchId =
+    branchFilter !== "all"
+      ? branchFilter
+      : (branchId ?? (branches?.length === 1 ? branches[0].id : ""));
 
   const employeeInitialValues = useMemo<DefaultValues<EmployeeValues>>(
     () =>
       editing
         ? {
-            branch_id: branchId,
+            branch_id: editing.branch_id,
             name: editing.name,
             salary: editing.salary,
             is_active: editing.is_active,
           }
-        : { branch_id: branchId, name: "", salary: undefined, is_active: true },
-    [editing, branchId]
+        : {
+            branch_id: defaultBranchId,
+            name: "",
+            salary: undefined,
+            is_active: true,
+          },
+    [editing, defaultBranchId]
   );
 
   return (
@@ -91,13 +121,29 @@ export function EmployeesPanel({
       <CrudPanel
         dict={dict}
         toolbar={
-          <div className="flex items-center justify-between gap-3">
-            <p className="text-muted-foreground text-sm">
-              {dict.branchDetail.tabEmployees}:{" "}
-              <span className="font-medium text-foreground">
-                {employees.length}
-              </span>
-            </p>
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex flex-wrap items-center gap-3">
+              {multiBranch ? (
+                <div className="w-full sm:w-52">
+                  <BranchSelect
+                    value={branchFilter}
+                    onChange={(value) => {
+                      setBranchFilter(value);
+                      setPage(1);
+                    }}
+                    branches={branches}
+                    allLabel={dict.catalog.allBranches}
+                    placeholder={dict.catalog.chooseBranch}
+                  />
+                </div>
+              ) : null}
+              <p className="text-muted-foreground text-sm">
+                {dict.branchDetail.tabEmployees}:{" "}
+                <span className="font-medium text-foreground">
+                  {scoped.length}
+                </span>
+              </p>
+            </div>
             <Button
               onClick={() => {
                 setEditing(null);
@@ -117,6 +163,13 @@ export function EmployeesPanel({
               {dict.branchDetail.employeesEmpty}
             </p>
           </div>
+        }
+        noResults={
+          scoped.length === 0 ? (
+            <p className="text-muted-foreground py-8 text-center text-sm">
+              {dict.branchDetail.noResults}
+            </p>
+          ) : undefined
         }
         page={safePage}
         pageCount={pageCount}
@@ -156,6 +209,12 @@ export function EmployeesPanel({
                     </Badge>
                   )}
                 </div>
+                {multiBranch ? (
+                  <p className="text-muted-foreground mt-0.5 text-xs">
+                    {dict.catalog.branch}:{" "}
+                    {branchNames.get(e.branch_id) ?? "—"}
+                  </p>
+                ) : null}
                 <div className="text-muted-foreground mt-0.5 flex flex-wrap items-center gap-2 text-sm">
                   <span className="font-mono text-xs" dir="ltr">
                     #{e.matricule}
@@ -219,7 +278,12 @@ export function EmployeesPanel({
         }
       >
         {(form) => (
-          <EmployeeFormFields form={form} dict={dict} editing={editing !== null} />
+          <EmployeeFormFields
+            form={form}
+            dict={dict}
+            editing={editing !== null}
+            branches={branches}
+          />
         )}
       </RowFormDialog>
 
@@ -241,7 +305,7 @@ export function EmployeesPanel({
           if (!row) return Promise.resolve({ ok: false, error: "" });
           return setEmployeeActiveAction({
             id: row.id,
-            branch_id: branchId,
+            branch_id: row.branch_id,
             active: toToggleTarget,
           });
         }}
@@ -255,13 +319,42 @@ function EmployeeFormFields({
   form,
   dict,
   editing,
+  branches,
 }: {
   form: UseFormReturn<EmployeeValues>;
   dict: Dict;
   editing: boolean;
+  branches?: BranchOption[];
 }): ReactNode {
   return (
     <>
+      {branches ? (
+        <FormField
+          control={form.control}
+          name="branch_id"
+          render={({ field }) => (
+            <FormItem>
+              <FormLabel>{dict.catalog.branch}</FormLabel>
+              <FormControl>
+                <BranchSelect
+                  value={field.value}
+                  onChange={field.onChange}
+                  branches={branches}
+                  placeholder={dict.catalog.chooseBranch}
+                  disabled={editing}
+                />
+              </FormControl>
+              {branches.length === 0 ? (
+                <p className="text-muted-foreground text-xs">
+                  {dict.branches.noBranches}
+                </p>
+              ) : null}
+              <FormMessage />
+            </FormItem>
+          )}
+        />
+      ) : null}
+
       <FormField
         control={form.control}
         name="name"

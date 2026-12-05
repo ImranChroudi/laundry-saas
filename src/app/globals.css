@@ -218,6 +218,40 @@ html[dir="rtl"] .skeleton::after {
   animation-direction: reverse;
 }
 
+/* ---------- Landing page helpers ---------- */
+.landing-grid {
+  background-image:
+    linear-gradient(
+      to right,
+      color-mix(in oklch, var(--foreground) 6%, transparent) 1px,
+      transparent 1px
+    ),
+    linear-gradient(
+      to bottom,
+      color-mix(in oklch, var(--foreground) 6%, transparent) 1px,
+      transparent 1px
+    );
+  background-size: 56px 56px;
+  -webkit-mask-image: radial-gradient(
+    ellipse 78% 62% at 50% 0%,
+    #000 35%,
+    transparent 100%
+  );
+  mask-image: radial-gradient(
+    ellipse 78% 62% at 50% 0%,
+    #000 35%,
+    transparent 100%
+  );
+}
+
+.landing-dots {
+  background-image: radial-gradient(
+    color-mix(in oklch, var(--primary-foreground) 28%, transparent) 1px,
+    transparent 1px
+  );
+  background-size: 18px 18px;
+}
+
 /* ---------- Entrance animation helper ---------- */
 @keyframes fade-in-up {
   from {

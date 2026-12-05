@@ -11,7 +11,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState, useTransition } from "react";
 
-import { signOutAction } from "@/actions/auth";
+import { useSignOut } from "@/components/auth/use-sign-out";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -50,11 +50,20 @@ function isActiveEndpoint(pathname: string, href: string) {
 export function BranchNav({
   dict,
   branchName,
+  features,
 }: {
   dict: Dict;
   branchName: string | null;
+  features: string[];
 }) {
   const pathname = usePathname();
+  const enabled = new Set(features);
+  const items = NAV_ITEMS.filter((item) => {
+    if (item.key === "products") return enabled.has("products");
+    if (item.key === "customers") return enabled.has("customers");
+    return true;
+  });
+  const signOutUser = useSignOut(dict.common.signOutError);
   const [logoutOpen, setLogoutOpen] = useState(false);
   const [pending, startTransition] = useTransition();
 
@@ -91,8 +100,8 @@ export function BranchNav({
         aria-label={dict.common.navDashboard}
         className="fixed inset-x-0 bottom-0 z-50 border-t bg-background/95 pb-[env(safe-area-inset-bottom)] backdrop-blur supports-backdrop-filter:bg-background/80 lg:hidden"
       >
-        <div className="mx-auto grid w-full max-w-lg grid-cols-4 gap-1 p-2">
-          {NAV_ITEMS.map((item) => {
+        <div className="mx-auto flex w-full max-w-lg gap-1 p-2">
+          {items.map((item) => {
             const Icon = item.icon;
             const isActive = isActiveEndpoint(pathname, item.href);
             return (
@@ -100,7 +109,7 @@ export function BranchNav({
                 key={item.href}
                 href={item.href}
                 className={cn(
-                  "flex flex-col items-center gap-1 rounded-xl px-3 py-2 text-[11px] font-medium transition-colors",
+                  "flex flex-1 flex-col items-center gap-1 rounded-xl px-3 py-2 text-[11px] font-medium transition-colors",
                   isActive
                     ? "bg-primary/10 text-primary"
                     : "text-muted-foreground hover:text-foreground"
@@ -128,7 +137,7 @@ export function BranchNav({
         ) : null}
 
         <nav className="mt-6 flex flex-1 flex-col gap-1">
-          {NAV_ITEMS.map((item) => {
+          {items.map((item) => {
             const Icon = item.icon;
             const isActive = isActiveEndpoint(pathname, item.href);
             return (
@@ -169,7 +178,11 @@ export function BranchNav({
             </AlertDialogCancel>
             <AlertDialogAction
               disabled={pending}
-              onClick={() => startTransition(() => signOutAction())}
+              onClick={() =>
+                startTransition(async () => {
+                  await signOutUser();
+                })
+              }
             >
               {pending ? (
                 <Loader2 className="size-4 animate-spin" />

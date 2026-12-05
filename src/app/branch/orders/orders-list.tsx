@@ -25,6 +25,7 @@ import {
   UserRound,
   ShoppingBasket,
   Settings2,
+  Clock,
 } from "lucide-react";
 import {
   useState,
@@ -134,6 +135,7 @@ export function OrdersList({
   employeeId,
   employeePhones,
   canAddOrder,
+  features = [],
 }: {
   dict: Dict;
   initialData: OrdersData;
@@ -141,8 +143,11 @@ export function OrdersList({
   employeeId: string;
   employeePhones: Record<string, string | null>;
   canAddOrder: boolean;
+  features?: string[];
 }) {
   const o = dict.orders;
+  const lateEnabled = features.includes("pickup_scheduling");
+  const deliveryEnabled = features.includes("delivery");
 
   const handleAddOrderClick = (e: { preventDefault: () => void }) => {
     if (!canAddOrder) {
@@ -475,15 +480,30 @@ export function OrdersList({
                   <ListFilter />
                   {o.oldFilter}
                 </Button>
-                <Button
-                  variant={filters.deliveryOnly ? "default" : "outline"}
-                  size="sm"
-                  className="h-9"
-                  onClick={() => updateFilter("deliveryOnly", !filters.deliveryOnly)}
-                >
-                  <Truck />
-                  {o.deliveryOnlyFilter}
-                </Button>
+                {deliveryEnabled ? (
+                  <Button
+                    variant={filters.deliveryOnly ? "default" : "outline"}
+                    size="sm"
+                    className="h-9"
+                    onClick={() =>
+                      updateFilter("deliveryOnly", !filters.deliveryOnly)
+                    }
+                  >
+                    <Truck />
+                    {o.deliveryOnlyFilter}
+                  </Button>
+                ) : null}
+                {lateEnabled ? (
+                  <Button
+                    variant={filters.lateOnly ? "default" : "outline"}
+                    size="sm"
+                    className="h-9"
+                    onClick={() => updateFilter("lateOnly", !filters.lateOnly)}
+                  >
+                    <Clock />
+                    {o.lateFilter}
+                  </Button>
+                ) : null}
                 {hasActiveFilters ? (
                   <Button
                     variant="ghost"
@@ -570,6 +590,12 @@ export function OrdersList({
                           <Badge variant={order.paid ? "success" : "secondary"}>
                             {order.paid ? o.paid : o.unpaid}
                           </Badge>
+                          {lateEnabled && order.is_late ? (
+                            <Badge variant="destructive" className="gap-1">
+                              <Clock className="size-3" />
+                              {o.late}
+                            </Badge>
+                          ) : null}
                           {old ? (
                             <Badge variant="destructive" className="gap-1">
                               <TriangleAlert className="size-3" />
@@ -614,6 +640,23 @@ export function OrdersList({
                             )}
                           </span>
                         </div>
+                        {lateEnabled && order.pickup_at ? (
+                          <div className="flex items-center justify-between gap-3">
+                            <span className="text-muted-foreground flex items-center gap-1.5">
+                              <Clock className="size-3.5" />
+                              {o.pickupInfo}
+                            </span>
+                            <span
+                              className={
+                                order.is_late
+                                  ? "text-destructive font-medium tabular-nums"
+                                  : "font-medium tabular-nums"
+                              }
+                            >
+                              {formatDateTime(dict, order.pickup_at)}
+                            </span>
+                          </div>
+                        ) : null}
                         <div className="flex items-center justify-between gap-3 border-t border-border/60 pt-1.5">
                           <span className="text-muted-foreground">{o.totalAmount}</span>
                           <span className="flex items-baseline gap-1 font-bold tabular-nums">
@@ -1057,6 +1100,7 @@ export function OrdersList({
             <OrderDetailContent
               dict={dict}
               order={detailOrder}
+              lateEnabled={lateEnabled}
               onMarkFinished={() => {
                 setDetailOrder(null);
                 setToFinish(detailOrder);
@@ -1127,6 +1171,7 @@ export function OrdersList({
 function OrderDetailContent({
   dict,
   order,
+  lateEnabled,
   onMarkFinished,
   finishing,
   smsBody,
@@ -1135,6 +1180,7 @@ function OrderDetailContent({
 }: {
   dict: Dict;
   order: Order;
+  lateEnabled: boolean;
   onMarkFinished: () => void;
   finishing: boolean;
   smsBody: string;
@@ -1165,6 +1211,12 @@ function OrderDetailContent({
           <Badge variant={order.paid ? "success" : "secondary"}>
             {order.paid ? o.paid : o.unpaid}
           </Badge>
+          {lateEnabled && order.is_late ? (
+            <Badge variant="destructive" className="gap-1">
+              <Clock className="size-3" />
+              {o.late}
+            </Badge>
+          ) : null}
         </DialogTitle>
         <div>
           <p className="flex flex-wrap items-center gap-1.5 font-medium">
@@ -1308,6 +1360,22 @@ function OrderDetailContent({
         <div className="grid grid-cols-2 gap-1 text-sm">
           <span className="text-muted-foreground">{o.createdAt}</span>
           <span className="text-end">{formatDateTime(dict, order.created_at)}</span>
+          {lateEnabled ? (
+            <>
+              <span className="text-muted-foreground">{o.pickupInfo}</span>
+              <span
+                className={
+                  order.is_late
+                    ? "text-destructive text-end font-medium"
+                    : "text-end"
+                }
+              >
+                {order.pickup_at
+                  ? formatDateTime(dict, order.pickup_at)
+                  : o.noPickup}
+              </span>
+            </>
+          ) : null}
           <span className="text-muted-foreground">{o.orderNumber}</span>
           <span className="text-end font-mono">#{order.order_number}</span>
         </div>

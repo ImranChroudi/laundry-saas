@@ -17,6 +17,7 @@ import {
   Wallet,
   LogIn,
   LogOut,
+  Landmark,
   TrendingUp,
   PieChart,
 } from "lucide-react";
@@ -69,12 +70,15 @@ export function DashboardBoard({
   dict,
   adminName,
   role,
+  features,
 }: {
   dict: Dict;
   adminName: string;
   role: Role;
+  features: string[];
 }) {
   const d = dict.adminDashboard;
+  const enabledFeatures = new Set(features);
   const [report, setReport] = useState<AdminDashboardReport | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -190,13 +194,13 @@ export function DashboardBoard({
       href: "/admin/reports",
       label: dict.common.navReports,
       icon: <BarChart3 className="size-5" />,
-      visible: canOperate(role),
+      visible: canOperate(role) && enabledFeatures.has("reports"),
     },
     {
       href: "/admin/service-distribution",
       label: dict.reports.serviceDistribution,
       icon: <PieChart className="size-5" />,
-      visible: canOperate(role),
+      visible: canOperate(role) && enabledFeatures.has("reports"),
     },
     {
       href: "/admin/branches",
@@ -205,7 +209,13 @@ export function DashboardBoard({
       visible: canOperate(role),
     },
     {
-      href: "/admin/users",
+      href: "/super-admin/organizations",
+      label: dict.common.navOrganizations,
+      icon: <Landmark className="size-5" />,
+      visible: canManageUsers(role),
+    },
+    {
+      href: "/super-admin/users",
       label: dict.common.navUsers,
       icon: <ShieldCheck className="size-5" />,
       visible: canManageUsers(role),

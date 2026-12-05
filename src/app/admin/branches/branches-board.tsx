@@ -78,7 +78,7 @@ function replacePlaceholders(template: string, values: Record<string, string>) {
   );
 }
 
-import { ROLE } from "@/lib/auth/roles";
+import { canOperate, type Role } from "@/lib/auth/roles";
 
 export function BranchesBoard({
   dict,
@@ -89,7 +89,7 @@ export function BranchesBoard({
   dict: Dict;
   branches: BranchRow[];
   initialError: string | null;
-  userRole: string;
+  userRole: Role;
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -105,20 +105,32 @@ export function BranchesBoard({
   const [toToggle, setToToggle] = useState<BranchRow | null>(null);
   const toToggleTarget = !toToggle?.is_active;
 
-  const dateFmt = useMemo(
-    () =>
+  // Format in each branch's own timezone. Without an explicit `timeZone`, the
+  // server (UTC) and the browser (local) render different strings, which makes
+  // React throw a hydration mismatch.
+  const dateFmts = useMemo(() => {
+    const make = (timeZone: string) =>
       new Intl.DateTimeFormat(dict.branches.dateLocale, {
         day: "2-digit",
         month: "2-digit",
         year: "numeric",
         hour: "2-digit",
         minute: "2-digit",
-      }),
-    [dict.branches.dateLocale]
-  );
+        timeZone,
+      });
+    const map = new Map<string, Intl.DateTimeFormat>();
+    map.set("UTC", make("UTC"));
+    for (const branch of branches) {
+      const timeZone = branch.timezone || "UTC";
+      if (!map.has(timeZone)) map.set(timeZone, make(timeZone));
+    }
+    return map;
+  }, [branches, dict.branches.dateLocale]);
 
-  function fmtDate(iso: string | null): string {
-    return iso ? dateFmt.format(new Date(iso)) : dict.branches.dash;
+  function fmtDate(iso: string | null, timeZone?: string | null): string {
+    if (!iso) return dict.branches.dash;
+    const fmt = dateFmts.get(timeZone || "UTC") ?? dateFmts.get("UTC")!;
+    return fmt.format(new Date(iso));
   }
 
   const rows = useMemo(() => {
@@ -163,7 +175,7 @@ export function BranchesBoard({
             {dict.branches.description}
           </p>
         </div>
-        {userRole === ROLE.SUPER_ADMIN && (
+        {canOperate(userRole) && (
         <Button
           onClick={() => {
             setEditing(null);
@@ -296,13 +308,13 @@ export function BranchesBoard({
                           <StatusBadge dict={dict} branch={b} />
                         </TableCell>
                         <TableCell className="whitespace-nowrap text-sm">
-                          {fmtDate(b.created_at)}
+                          {fmtDate(b.created_at, b.timezone)}
                         </TableCell>
                         <TableCell className="whitespace-nowrap text-sm">
-                          {fmtDate(b.last_login)}
+                          {fmtDate(b.last_login, b.timezone)}
                         </TableCell>
                         <TableCell className="whitespace-nowrap text-sm">
-                          {fmtDate(b.last_logout)}
+                          {fmtDate(b.last_logout, b.timezone)}
                         </TableCell>
                         <TableCell className="text-end font-mono tabular-nums">
                           {b.cash_balance != null
@@ -377,13 +389,13 @@ export function BranchesBoard({
                       </div>
                       <div className="text-muted-foreground mt-2 space-y-0.5 text-xs">
                         <p>
-                          {dict.branches.created}: {fmtDate(b.created_at)}
+                          {dict.branches.created}: {fmtDate(b.created_at, b.timezone)}
                         </p>
                         <p>
-                          {dict.branches.lastLogin}: {fmtDate(b.last_login)}
+                          {dict.branches.lastLogin}: {fmtDate(b.last_login, b.timezone)}
                         </p>
                         <p>
-                          {dict.branches.lastLogout}: {fmtDate(b.last_logout)}
+                          {dict.branches.lastLogout}: {fmtDate(b.last_logout, b.timezone)}
                         </p>
                       </div>
                     </dl>

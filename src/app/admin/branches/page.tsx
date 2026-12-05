@@ -4,6 +4,7 @@ import { BranchesBoard } from "./branches-board";
 
 import { requireOperational } from "@/lib/auth/guard";
 import { getDict } from "@/lib/i18n/get-dictionary";
+import { formatSupabaseError } from "@/lib/supabase/errors";
 import { createClient } from "@/lib/supabase/server";
 
 export const metadata: Metadata = {
@@ -20,7 +21,7 @@ export default async function BranchesPage() {
   let query = supabase
     .from("branches")
     .select(
-      "id, name, email, phone, is_active, is_deleted, deleted_at, last_login, last_logout, created_at, updated_at, cash_balance"
+      "id, name, email, phone, is_active, is_deleted, deleted_at, last_login, last_logout, created_at, updated_at, cash_balance, timezone"
     );
 
   if (!scope.isGlobal) {
@@ -35,6 +36,12 @@ export default async function BranchesPage() {
   const { data, error } = await query.order("created_at", {
     ascending: false,
   });
+
+  if (error) {
+    console.error(
+      `[admin/branches] page query failed: ${formatSupabaseError(error)}`
+    );
+  }
 
   return (
     <BranchesBoard

@@ -46,6 +46,7 @@ export type BranchRow = {
   created_at: string;
   updated_at: string;
   cash_balance: number;
+  timezone: string | null;
 };
 
 export function BranchFormDialog({

@@ -9,7 +9,7 @@ export function branchUserPasswordSchema(dict: Dict) {
     password: z
       .string()
       .min(1, dict.validation.passwordRequired)
-      .min(8, dict.validation.passwordMin)
+      .min(15, dict.validation.passwordMin)
       .max(72),
   });
 }
@@ -24,7 +24,7 @@ export function branchUserPasswordFormSchema(dict: Dict) {
       password: z
         .string()
         .min(1, dict.validation.passwordRequired)
-        .min(8, dict.validation.passwordMin)
+        .min(15, dict.validation.passwordMin)
         .max(72),
       confirmPassword: z.string().min(1, dict.validation.confirmRequired),
     })

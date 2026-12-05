@@ -1,9 +1,10 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useClerk } from "@clerk/nextjs";
 import { Loader2, LogOut } from "lucide-react";
+import { useState } from "react";
+import { toast } from "sonner";
 
-import { signOutAction } from "@/actions/auth";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -17,9 +18,31 @@ import {
 import { Button } from "@/components/ui/button";
 import type { Dict } from "@/lib/i18n/dictionaries";
 
+/**
+ * Sign-out has to run in the browser (Clerk owns the session cookies).
+ *
+ * We deliberately do not rely on Clerk's `redirectUrl`: it goes through the
+ * Next client router, which can keep rendering the cached dashboard after the
+ * session is cleared. A hard navigation guarantees the server sees the request
+ * without cookies and every layout guard re-runs.
+ */
 export function SignOutButton({ dict }: { dict: Dict }) {
+  const { signOut } = useClerk();
   const [open, setOpen] = useState(false);
-  const [pending, startTransition] = useTransition();
+  const [pending, setPending] = useState(false);
+
+  async function handleSignOut() {
+    setPending(true);
+    try {
+      await signOut();
+    } catch (error) {
+      console.error("[auth] sign out failed:", error);
+      toast.error(dict.common.signOutError);
+      setPending(false);
+      return;
+    }
+    window.location.replace("/login");
+  }
 
   return (
     <>
@@ -47,7 +70,10 @@ export function SignOutButton({ dict }: { dict: Dict }) {
             </AlertDialogCancel>
             <AlertDialogAction
               disabled={pending}
-              onClick={() => startTransition(() => signOutAction())}
+              onClick={(event) => {
+                event.preventDefault();
+                void handleSignOut();
+              }}
             >
               {pending ? (
                 <Loader2 className="size-4 animate-spin" />

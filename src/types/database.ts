@@ -1,7 +1,7 @@
 /**
  * Database type tree for the Supabase project.
  *
- * Generated from `supabase/migrations/*.sql` (0001–0008).
+ * Generated from `supabase/migrations/*.sql` (0001–0031).
  * Re-run `npx supabase gen types typescript --local > src/types/database.ts`
  * (or the remote equivalent) after schema changes to regenerate.
  */
@@ -27,6 +27,11 @@ export type Database = {
           is_phone_verified: boolean;
           is_active: boolean;
           last_login_at: string | null;
+          organization_id: string;
+          clerk_id: string | null;
+          password_hash: string | null;
+          email: string | null;
+          branch_id: string | null;
           created_at: string;
           updated_at: string;
         };
@@ -39,6 +44,11 @@ export type Database = {
           is_phone_verified?: boolean;
           is_active?: boolean;
           last_login_at?: string | null;
+          organization_id?: string;
+          clerk_id?: string | null;
+          password_hash?: string | null;
+          email?: string | null;
+          branch_id?: string | null;
           created_at?: string;
           updated_at?: string;
         };
@@ -51,15 +61,27 @@ export type Database = {
           is_phone_verified?: boolean;
           is_active?: boolean;
           last_login_at?: string | null;
+          organization_id?: string;
+          clerk_id?: string | null;
+          password_hash?: string | null;
+          email?: string | null;
+          branch_id?: string | null;
           created_at?: string;
           updated_at?: string;
         };
         Relationships: [
           {
-            foreignKeyName: "profiles_id_fkey";
-            columns: ["id"];
-            isOneToOne: true;
-            referencedRelation: "users";
+            foreignKeyName: "profiles_organization_id_fkey";
+            columns: ["organization_id"];
+            isOneToOne: false;
+            referencedRelation: "organizations";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "profiles_branch_id_fkey";
+            columns: ["branch_id"];
+            isOneToOne: false;
+            referencedRelation: "branches";
             referencedColumns: ["id"];
           },
         ];
@@ -121,6 +143,7 @@ export type Database = {
           last_login: string | null;
           last_logout: string | null;
           timezone: string;
+          organization_id: string;
           created_at: string;
           updated_at: string;
         };
@@ -135,6 +158,7 @@ export type Database = {
           last_login?: string | null;
           last_logout?: string | null;
           timezone?: string;
+          organization_id?: string;
           created_at?: string;
           updated_at?: string;
         };
@@ -149,6 +173,7 @@ export type Database = {
           last_login?: string | null;
           last_logout?: string | null;
           timezone?: string;
+          organization_id?: string;
           created_at?: string;
           updated_at?: string;
         };
@@ -223,7 +248,7 @@ export type Database = {
             foreignKeyName: "branch_order_counter_audit_changed_by_fkey";
             columns: ["changed_by"];
             isOneToOne: false;
-            referencedRelation: "auth.users";
+            referencedRelation: "profiles";
             referencedColumns: ["id"],
           },
         ];
@@ -522,7 +547,7 @@ export type Database = {
             foreignKeyName: "branch_cash_log_created_by_fkey";
             columns: ["created_by"];
             isOneToOne: false;
-            referencedRelation: "users";
+            referencedRelation: "profiles";
             referencedColumns: ["id"];
           },
         ];
@@ -642,7 +667,7 @@ export type Database = {
             foreignKeyName: "branch_user_access_user_id_fkey";
             columns: ["user_id"];
             isOneToOne: false;
-            referencedRelation: "users";
+            referencedRelation: "profiles";
             referencedColumns: ["id"];
           },
         ];
@@ -703,6 +728,7 @@ export type Database = {
           delivery: boolean;
           delivery_price: number;
           delivery_address: string | null;
+          pickup_at: string | null;
           subtotal: number;
           total_price: number;
           created_at: string;
@@ -712,6 +738,7 @@ export type Database = {
           deleted_at: string | null;
           deleted_by: string | null;
           is_deleted: boolean;
+          organization_id: string;
         };
         Insert: {
           id?: string;
@@ -726,6 +753,7 @@ export type Database = {
           delivery?: boolean;
           delivery_price?: number;
           delivery_address?: string | null;
+          pickup_at?: string | null;
           subtotal?: number;
           total_price?: number;
           created_at?: string;
@@ -734,6 +762,7 @@ export type Database = {
           customer_warned_at?: string | null;
           deleted_at?: string | null;
           deleted_by?: string | null;
+          organization_id?: string;
         };
         Update: {
           id?: string;
@@ -748,6 +777,7 @@ export type Database = {
           delivery?: boolean;
           delivery_price?: number;
           delivery_address?: string | null;
+          pickup_at?: string | null;
           subtotal?: number;
           total_price?: number;
           updated_at?: string;
@@ -755,6 +785,7 @@ export type Database = {
           customer_warned_at?: string | null;
           deleted_at?: string | null;
           deleted_by?: string | null;
+          organization_id?: string;
         };
         Relationships: [
           {
@@ -866,6 +897,147 @@ export type Database = {
             columns: ["order_item_id"];
             isOneToOne: false;
             referencedRelation: "order_items";
+            referencedColumns: ["id"],
+          },
+        ];
+      };
+      organizations: {
+        Row: {
+          id: string;
+          name: string;
+          slug: string;
+          subscription_status: string;
+          plan_id: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          name: string;
+          slug: string;
+          subscription_status?: string;
+          plan_id?: string | null;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          name?: string;
+          slug?: string;
+          subscription_status?: string;
+          plan_id?: string | null;
+          created_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "organizations_plan_id_fkey";
+            columns: ["plan_id"];
+            isOneToOne: false;
+            referencedRelation: "plans";
+            referencedColumns: ["id"],
+          },
+        ];
+      };
+      plans: {
+        Row: {
+          id: string;
+          name: string;
+          description: string | null;
+          price: number;
+          currency: string;
+          features: string[];
+          is_active: boolean;
+          sort_order: number;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id: string;
+          name: string;
+          description?: string | null;
+          price?: number;
+          currency?: string;
+          features?: string[];
+          is_active?: boolean;
+          sort_order?: number;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          name?: string;
+          description?: string | null;
+          price?: number;
+          currency?: string;
+          features?: string[];
+          is_active?: boolean;
+          sort_order?: number;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      organization_features: {
+        Row: {
+          organization_id: string;
+          feature_key: string;
+          enabled: boolean;
+          updated_at: string;
+        };
+        Insert: {
+          organization_id: string;
+          feature_key: string;
+          enabled?: boolean;
+          updated_at?: string;
+        };
+        Update: {
+          organization_id?: string;
+          feature_key?: string;
+          enabled?: boolean;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "organization_features_organization_id_fkey";
+            columns: ["organization_id"];
+            isOneToOne: false;
+            referencedRelation: "organizations";
+            referencedColumns: ["id"],
+          },
+        ];
+      };
+      subscriptions: {
+        Row: {
+          id: string;
+          organization_id: string;
+          plan_id: string;
+          status: string;
+          start_date: string;
+          end_date: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          organization_id: string;
+          plan_id: string;
+          status?: string;
+          start_date?: string;
+          end_date?: string | null;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          organization_id?: string;
+          plan_id?: string;
+          status?: string;
+          start_date?: string;
+          end_date?: string | null;
+          created_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "subscriptions_organization_id_fkey";
+            columns: ["organization_id"];
+            isOneToOne: false;
+            referencedRelation: "organizations";
             referencedColumns: ["id"],
           },
         ];

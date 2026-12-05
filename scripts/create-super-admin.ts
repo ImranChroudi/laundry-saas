@@ -1,12 +1,9 @@
 /**
  * One-off bootstrap / rescue: create (or promote) a super_admin.
  *
- * Uses the Supabase Admin API (GoTrue) so the password is hashed and managed
- * correctly by Supabase Auth — we NEVER touch auth.users directly and never
- * store a password ourselves.
- *
- * Also upserts the profile row, so it works both for brand-new users and after
- * a DB wipe (when profiles rows are gone but auth.users remain).
+ * Identity lives in Clerk (e-mail + password), so this script uses the Clerk
+ * Backend API. The application profile (`public.profiles`) is then linked to
+ * the Clerk user and promoted to super_admin.
  *
  * Loads credentials from .env.local (or the process environment).
  *   npx tsx scripts/create-super-admin.ts
@@ -14,14 +11,24 @@
  * Required env vars:
  *   NEXT_PUBLIC_SUPABASE_URL
  *   SUPABASE_SERVICE_ROLE_KEY
+ *   CLERK_SECRET_KEY
  *   SUPER_ADMIN_EMAIL
  *   SUPER_ADMIN_PASSWORD   (>= 8 chars)
  */
+import { createClerkClient } from "@clerk/backend";
 import { createClient as createSupabaseClient } from "@supabase/supabase-js";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Database } from "../src/types/database";
+import { clerkErrorCodes, clerkErrorMessage } from "../src/lib/clerk/errors";
+
+/**
+ * Clerk enforces a password policy on the instance (length, breach checks).
+ * 15 is the minimum used by this project's instance; the API still validates,
+ * so a stricter policy is reported as a readable error below.
+ */
+const MIN_PASSWORD_LENGTH = 15;
 
 /**
  * Load `.env.local` into process.env (Node 20.12+ native loader, with a
@@ -71,19 +78,33 @@ function createScriptClient(): SupabaseClient<Database> {
   });
 }
 
-async function findUserByEmail(
-  supabase: SupabaseClient<Database>,
-  email: string
-): Promise<string | null> {
-  const { data, error } = await supabase.auth.admin.listUsers({
-    page: 1,
-    perPage: 1000,
-  });
+async function resolveOrganizationId(
+  supabase: SupabaseClient<Database>
+): Promise<string> {
+  const { data: existing, error } = await supabase
+    .from("organizations")
+    .select("id")
+    .order("created_at", { ascending: true })
+    .limit(1)
+    .maybeSingle();
+
   if (error) throw error;
-  const match = data.users.find(
-    (u) => u.email?.toLowerCase() === email.toLowerCase()
-  );
-  return match?.id ?? null;
+  if (existing) return existing.id;
+
+  const { data: created, error: createError } = await supabase
+    .from("organizations")
+    .insert({
+      name: "Default Organization",
+      slug: "default",
+      subscription_status: "active",
+    })
+    .select("id")
+    .single();
+
+  if (createError || !created) {
+    throw createError ?? new Error("Could not create the default organization.");
+  }
+  return created.id;
 }
 
 async function main(): Promise<void> {
@@ -91,6 +112,7 @@ async function main(): Promise<void> {
 
   const email = process.env.SUPER_ADMIN_EMAIL;
   const password = process.env.SUPER_ADMIN_PASSWORD;
+  const clerkSecretKey = process.env.CLERK_SECRET_KEY;
 
   if (!email || !password) {
     console.error(
@@ -98,53 +120,92 @@ async function main(): Promise<void> {
     );
     process.exit(1);
   }
-  if (password.length < 8) {
-    console.error("SUPER_ADMIN_PASSWORD must be at least 8 characters.");
+  if (password.length < MIN_PASSWORD_LENGTH) {
+    console.error(
+      `SUPER_ADMIN_PASSWORD must be at least ${MIN_PASSWORD_LENGTH} characters (Clerk password policy).`
+    );
+    process.exit(1);
+  }
+  if (!clerkSecretKey) {
+    console.error("Missing CLERK_SECRET_KEY in the environment.");
     process.exit(1);
   }
 
   const supabase = createScriptClient();
+  const clerk = createClerkClient({ secretKey: clerkSecretKey });
 
-  // 1) Create the auth user (or resolve it if it already exists).
-  const { data: created, error: createError } =
-    await supabase.auth.admin.createUser({
-      email,
-      password,
-      email_confirm: true, // no confirmation email — account is ready to log in
-      user_metadata: { full_name: "Super Admin" },
-    });
+  const normalizedEmail = email.toLowerCase();
 
-  let userId = created?.user?.id ?? null;
-  if (createError) {
-    if (!/already been registered|already exists/i.test(createError.message)) {
-      throw createError;
+  // 1) Resolve or create the Clerk user.
+  const list = await clerk.users.getUserList({
+    emailAddress: [normalizedEmail],
+  });
+
+  let clerkUserId: string;
+  const existing = list.data[0];
+
+  try {
+    if (existing) {
+      clerkUserId = existing.id;
+      await clerk.users.updateUser(clerkUserId, { password });
+      console.log(`[info] Clerk user ${normalizedEmail} already existed.`);
+    } else {
+      const created = await clerk.users.createUser({
+        emailAddress: [normalizedEmail],
+        password,
+        firstName: "Super Admin",
+      });
+      clerkUserId = created.id;
+      console.log(`[info] created Clerk user ${normalizedEmail}.`);
     }
-    userId = await findUserByEmail(supabase, email);
-    if (!userId) throw new Error(`Could not resolve existing user ${email}`);
-    console.log(`[info] user ${email} already existed — promoting role.`);
+  } catch (error) {
+    console.error("[failed] Clerk rejected the user:", clerkErrorMessage(error));
+    for (const code of clerkErrorCodes(error)) {
+      console.error(`  error code: ${code}`);
+    }
+    process.exit(1);
   }
 
-  if (!userId) throw new Error(`Could not resolve user id for ${email}`);
+  // 2) Link the profile row and promote it to super_admin.
+  const organizationId = await resolveOrganizationId(supabase);
 
-  // 2) Create/update the profile row as an active super_admin.
-  //    The handle_new_user DB trigger creates the profile for fresh users;
-  //    the upsert also resurrects the row after a DB wipe and enforces
-  //    role + is_active even if a previous row was incomplete.
-  const { error: profileError } = await supabase
+  const { data: linkedProfile } = await supabase
     .from("profiles")
-    .upsert(
-      {
-        id: userId,
-        full_name: "Super Admin",
-        role: "super_admin",
-        is_active: true,
-      },
-      { onConflict: "id" }
-    );
+    .select("id")
+    .eq("clerk_id", clerkUserId)
+    .maybeSingle();
+
+  const { data: emailProfile } = linkedProfile
+    ? { data: null }
+    : await supabase
+        .from("profiles")
+        .select("id")
+        .eq("organization_id", organizationId)
+        .ilike("email", normalizedEmail)
+        .limit(1)
+        .maybeSingle();
+
+  const existingProfileId = linkedProfile?.id ?? emailProfile?.id ?? null;
+
+  const profileValues = {
+    organization_id: organizationId,
+    clerk_id: clerkUserId,
+    email: normalizedEmail,
+    full_name: "Super Admin",
+    role: "super_admin" as const,
+    is_active: true,
+  };
+
+  const { error: profileError } = existingProfileId
+    ? await supabase
+        .from("profiles")
+        .update(profileValues)
+        .eq("id", existingProfileId)
+    : await supabase.from("profiles").insert(profileValues);
 
   if (profileError) throw profileError;
 
-  console.log(`[ok] super_admin role assigned to ${email}`);
+  console.log(`[ok] super_admin role assigned to ${normalizedEmail}`);
   console.log(
     "[hint] remove SUPER_ADMIN_EMAIL / SUPER_ADMIN_PASSWORD from your environment now."
   );

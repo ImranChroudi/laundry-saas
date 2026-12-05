@@ -2,7 +2,14 @@
 
 import { revalidatePath } from "next/cache";
 
-import { buildAdminAccess, canAccessBranch, getProfileByUserId } from "@/lib/auth/guard";
+import { clerkClient } from "@clerk/nextjs/server";
+
+import {
+  buildAdminAccess,
+  canAccessBranch,
+  getSessionProfile,
+  type AdminUser,
+} from "@/lib/auth/guard";
 import { canOperate } from "@/lib/auth/roles";
 import { getDict } from "@/lib/i18n/get-dictionary";
 import type { Dict } from "@/lib/i18n/dictionaries";
@@ -28,14 +35,8 @@ async function checkAdmin(): Promise<
   { ok: true } | { ok: false; error: string }
 > {
   const dict = await getDict();
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return { ok: false, error: dict.branches.notAuthorized };
-
-  const profile = await getProfileByUserId(user.id);
-  if (!profile || !canOperate(profile.role)) {
+  const session = await getSessionProfile();
+  if (!session || !canOperate(session.profile.role)) {
     return { ok: false, error: dict.branches.notAuthorized };
   }
   return { ok: true };
@@ -57,19 +58,24 @@ async function requireBranchAccess(
   branchId: string
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   const dict = await getDict();
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return { ok: false, error: dict.branches.notAuthorized };
-
-  const profile = await getProfileByUserId(user.id);
-  if (!profile || !canOperate(profile.role)) {
+  const session = await getSessionProfile();
+  if (!session || !canOperate(session.profile.role)) {
     return { ok: false, error: dict.branches.notAuthorized };
   }
 
-  const access = await buildAdminAccess(profile);
-  if (!canAccessBranch({ user: { id: user.id }, profile, access }, branchId)) {
+  const access = await buildAdminAccess(session.profile);
+  const admin: AdminUser = {
+    user: { id: session.profile.id, email: session.email },
+    profile: {
+      id: session.profile.id,
+      role: session.profile.role,
+      full_name: session.profile.full_name,
+      is_active: session.profile.is_active,
+      organization_id: session.profile.organization_id,
+    },
+    access,
+  };
+  if (!canAccessBranch(admin, branchId)) {
     return { ok: false, error: dict.branches.notAuthorized };
   }
   return { ok: true };
@@ -89,12 +95,23 @@ export async function createBranchAction(
     return { ok: false, error: parsed.error.issues[0].message };
   }
 
-  const supabase = await createClient();
+  const session = await getSessionProfile();
+  if (!session) return { ok: false, error: dict.branches.notAuthorized };
+
+  // Branch creation runs through the service client on purpose:
+  //  * the INSERT policy evaluates `can_write_table(new_branch_id, ...)`,
+  //    which can never be true for a branch that does not exist yet;
+  //  * granting the creator access to the new branch is the same
+  //    chicken-and-egg problem on `branch_user_access`.
+  // The action has already authenticated the caller and pins the row to the
+  // caller's own organization, so RLS is not the guard here.
+  const service = createServiceClient();
 
   // Insert branch first
-  const { data: branch, error: branchError } = await supabase
+  const { data: branch, error: branchError } = await service
     .from("branches")
     .insert({
+      organization_id: session.profile.organization_id,
       name: parsed.data.name,
       email: parsed.data.email.toLowerCase(),
       phone: parsed.data.phone?.trim() ? parsed.data.phone.trim() : null,
@@ -105,6 +122,23 @@ export async function createBranchAction(
 
   if (branchError || !branch) {
     return { ok: false, error: mapInsertError(dict, branchError?.message ?? dict.branches.genericError) };
+  }
+
+  // The creator must be able to operate the branch immediately (self-service
+  // organizations have no super admin to assign access afterwards).
+  const { error: accessError } = await service
+    .from("branch_user_access")
+    .insert({ branch_id: branch.id, user_id: session.profile.id });
+
+  if (accessError) {
+    console.error("[branches] failed to grant creator branch access:", accessError);
+  }
+
+  if (!session.profile.branch_id) {
+    await service
+      .from("profiles")
+      .update({ branch_id: branch.id })
+      .eq("id", session.profile.id);
   }
 
   revalidatePath("/admin/branches");
@@ -216,7 +250,7 @@ export async function softDeleteBranchAction(
   // No orders: hard delete branch and associated user
   const service = createServiceClient();
 
-  // Get branch user from branch_user_access
+  // Get branch user from branch_user_access (user_id is profiles.id)
   const { data: branchAccess } = await service
     .from("branch_user_access")
     .select("user_id")
@@ -237,9 +271,25 @@ export async function softDeleteBranchAction(
 
   if (branchError) return { ok: false, error: dict.branches.genericError };
 
-  // Delete associated auth user if exists
+  // Delete the Clerk user (if any) and its profile row.
   if (branchAccess?.user_id) {
-    await service.auth.admin.deleteUser(branchAccess.user_id).catch(() => undefined);
+    const { data: profile } = await service
+      .from("profiles")
+      .select("clerk_id")
+      .eq("id", branchAccess.user_id)
+      .maybeSingle();
+
+    if (profile?.clerk_id) {
+      const client = await clerkClient();
+      await client.users
+        .deleteUser(profile.clerk_id)
+        .catch(() => undefined);
+    }
+
+    await service
+      .from("profiles")
+      .delete()
+      .eq("id", branchAccess.user_id);
   }
 
   revalidatePath("/admin/branches");

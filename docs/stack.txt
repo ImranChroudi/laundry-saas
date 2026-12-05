@@ -9,7 +9,7 @@ Zod + React Hook Form
 Database
 Supabase PostgreSQL
 Authentication
-Supabase Auth
+Clerk (email + password; Clerk issues a JWT that Supabase RLS validates)
 Authorization
 PostgreSQL Row Level Security
 Data fetching

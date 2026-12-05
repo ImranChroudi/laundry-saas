@@ -1,7 +1,8 @@
+import { SignIn } from "@clerk/nextjs";
 import type { Metadata } from "next";
+import Link from "next/link";
 
-import { LoginForm } from "./login-form";
-
+import { NoAccessNotice } from "@/components/auth/no-access-notice";
 import { redirectIfAuthenticated } from "@/lib/auth/guard";
 import { getDict } from "@/lib/i18n/get-dictionary";
 
@@ -13,8 +14,14 @@ export const metadata: Metadata = {
 };
 
 export default async function LoginPage() {
-  await redirectIfAuthenticated();
-  const dict = await getDict();
+  const [state, dict] = await Promise.all([
+    redirectIfAuthenticated(),
+    getDict(),
+  ]);
+
+  if (state === "no_access") {
+    return <NoAccessNotice dict={dict} />;
+  }
 
   return (
     <div className="grid gap-6">
@@ -24,7 +31,29 @@ export default async function LoginPage() {
           {dict.login.description}
         </p>
       </div>
-      <LoginForm dict={dict} />
+      <SignIn
+        routing="hash"
+        signUpUrl="/sign-up"
+        fallbackRedirectUrl="/"
+        appearance={{
+          elements: {
+            rootBox: "w-full",
+            card: "shadow-none border-0 bg-transparent p-0",
+            headerTitle: "hidden",
+            headerSubtitle: "hidden",
+            footer: "hidden",
+          },
+        }}
+      />
+      <p className="text-muted-foreground text-center text-sm">
+        {dict.login.noAccount}{" "}
+        <Link
+          href="/sign-up"
+          className="text-primary font-medium hover:underline"
+        >
+          {dict.login.signUp}
+        </Link>
+      </p>
     </div>
   );
 }

@@ -1,31 +1,45 @@
-import { createServerClient } from "@supabase/ssr";
-import { cookies } from "next/headers";
+import { auth } from "@clerk/nextjs/server";
+import { createClient as createSupabaseClient } from "@supabase/supabase-js";
 
-import { AUTH_COOKIE_OPTIONS } from "@/lib/supabase/cookie-options";
 import type { Database } from "@/types/database";
 
+/**
+ * Server-side Supabase client.
+ *
+ * Identity is owned by Clerk. Every PostgREST request carries the Clerk
+ * session token, which Supabase verifies through the native Clerk
+ * third-party-auth integration (Authentication → Third-party auth → Clerk).
+ * Its `sub` claim is the Clerk user id; the SQL bridge in
+ * `supabase/migrations/0031_clerk_auth.sql` maps that claim back to
+ * `public.profiles.id` so the existing RLS policies keep working unchanged.
+ *
+ * This intentionally uses `@supabase/supabase-js` rather than
+ * `@supabase/ssr`: the SSR helper installs an `onAuthStateChange` listener,
+ * which supabase-js forbids when `accessToken` is configured. Clerk already
+ * owns session refresh, so there is no Supabase session to sync to cookies.
+ *
+ * If you are still on the deprecated JWT-template setup, replace `getToken()`
+ * with `getToken({ template: "supabase" })` here and in the browser client.
+ */
 export async function createClient() {
-  const cookieStore = await cookies();
+  const { getToken } = await auth();
 
-  return createServerClient<Database>(
+  return createSupabaseClient<Database>(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
     {
-      cookieOptions: AUTH_COOKIE_OPTIONS,
-      cookies: {
-        getAll() {
-          return cookieStore.getAll();
-        },
-        setAll(cookiesToSet) {
-          try {
-            cookiesToSet.forEach(({ name, value, options }) =>
-              cookieStore.set(name, value, options)
-            );
-          } catch {
-            // Called from a Server Component — safe to ignore
-            // when refreshing middleware-proxy sessions.
-          }
-        },
+      accessToken: async () => {
+        try {
+          return (await getToken()) ?? null;
+        } catch (error) {
+          console.error("[supabase] failed to mint Clerk token:", error);
+          return null;
+        }
+      },
+      auth: {
+        persistSession: false,
+        autoRefreshToken: false,
+        detectSessionInUrl: false,
       },
     }
   );

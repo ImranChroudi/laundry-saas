@@ -11,6 +11,10 @@ import {
   deleteExpenseAction,
   upsertExpenseAction,
 } from "@/actions/branch-operations";
+import {
+  BranchSelect,
+  type BranchOption,
+} from "@/components/admin/branch-select";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -63,19 +67,35 @@ export function ExpensesPanel({
   dict,
   branchId,
   expenses,
+  branches,
 }: {
   dict: Dict;
-  branchId: string;
+  branchId?: string;
   expenses: ExpenseRow[];
+  branches?: BranchOption[];
 }) {
   console.log("expenses", expenses);
   const router = useRouter();
   const [month, setMonth] = useState<string>("current");
+  const [branchFilter, setBranchFilter] = useState("all");
   const [formOpen, setFormOpen] = useState(false);
   const [toDelete, setToDelete] = useState<ExpenseRow | null>(null);
   const [pendingExpense, setPendingExpense] = useState<ExpenseValues | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [confirming, setConfirming] = useState(false);
+
+  const multiBranch = !!branches && branches.length > 0;
+  const branchNames = useMemo(
+    () => new Map((branches ?? []).map((branch) => [branch.id, branch.name])),
+    [branches],
+  );
+  const scoped = useMemo(
+    () =>
+      multiBranch && branchFilter !== "all"
+        ? expenses.filter((e) => e.branch_id === branchFilter)
+        : expenses,
+    [expenses, branchFilter, multiBranch],
+  );
 
   const dateFmt = useMemo(
     () =>
@@ -99,18 +119,18 @@ export function ExpensesPanel({
 
   const monthOptions = useMemo(() => {
     const current = new Date().toISOString().slice(0, 7);
-    const keys = new Set(expenses.map((e) => e.created_at.slice(0, 7)));
+    const keys = new Set(scoped.map((e) => e.created_at.slice(0, 7)));
     return [...keys]
       .filter((k) => k !== current)
       .sort((a, b) => b.localeCompare(a));
-  }, [expenses]);
+  }, [scoped]);
 
   const filtered = useMemo(() => {
-    if (month === "all") return expenses;
+    if (month === "all") return scoped;
     const prefix =
       month === "current" ? new Date().toISOString().slice(0, 7) : month;
-    return expenses.filter((e) => e.created_at.startsWith(prefix));
-  }, [expenses, month]);
+    return scoped.filter((e) => e.created_at.startsWith(prefix));
+  }, [scoped, month]);
 
   const total = useMemo(
     () => filtered.reduce((sum, e) => sum + Number(e.amount), 0),
@@ -122,9 +142,14 @@ export function ExpensesPanel({
     PAGE_SIZE,
   );
 
+  const defaultBranchId =
+    branchFilter !== "all"
+      ? branchFilter
+      : (branchId ?? (branches?.length === 1 ? branches[0].id : ""));
+
   const expenseInitialValues = useMemo<DefaultValues<ExpenseValues>>(
-    () => ({ branch_id: branchId, amount: undefined, description: "" }),
-    [branchId],
+    () => ({ branch_id: defaultBranchId, amount: undefined, description: "" }),
+    [defaultBranchId],
   );
 
   return (
@@ -134,6 +159,20 @@ export function ExpensesPanel({
         toolbar={
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex flex-wrap items-center gap-3">
+              {multiBranch ? (
+                <div className="w-full sm:w-52">
+                  <BranchSelect
+                    value={branchFilter}
+                    onChange={(value) => {
+                      setBranchFilter(value);
+                      setPage(1);
+                    }}
+                    branches={branches}
+                    allLabel={dict.catalog.allBranches}
+                    placeholder={dict.catalog.chooseBranch}
+                  />
+                </div>
+              ) : null}
               <Select
                 value={month}
                 onValueChange={(v) => {
@@ -204,6 +243,9 @@ export function ExpensesPanel({
             <TableHeader>
               <TableRow>
                 <TableHead>{dict.branchDetail.description}</TableHead>
+                {multiBranch ? (
+                  <TableHead>{dict.catalog.branch}</TableHead>
+                ) : null}
                 <TableHead className="text-end">
                   {dict.branchDetail.amountLabel}
                 </TableHead>
@@ -217,6 +259,11 @@ export function ExpensesPanel({
               {visible.map((e) => (
                 <TableRow key={e.id}>
                   <TableCell className="font-medium">{e.description}</TableCell>
+                  {multiBranch ? (
+                    <TableCell className="text-muted-foreground text-sm">
+                      {branchNames.get(e.branch_id) ?? "—"}
+                    </TableCell>
+                  ) : null}
                   <TableCell className="text-end font-medium" dir="ltr">
                     {formatMoney(dict, e.amount)}
                   </TableCell>
@@ -250,6 +297,11 @@ export function ExpensesPanel({
                 </span>
               </div>
               <div className="text-muted-foreground mt-1 text-xs">
+                {multiBranch ? (
+                  <span className="me-2">
+                    {dict.catalog.branch}: {branchNames.get(e.branch_id) ?? "—"}
+                  </span>
+                ) : null}
                 {dateFmt.format(new Date(e.created_at))}
               </div>
               <div className="mt-3 flex justify-end">
@@ -283,7 +335,9 @@ export function ExpensesPanel({
           return Promise.resolve({ ok: true });
         }}
       >
-        {(form) => <ExpenseFormFields form={form} dict={dict} />}
+        {(form) => (
+          <ExpenseFormFields form={form} dict={dict} branches={branches} />
+        )}
       </RowFormDialog>
 
       <ConfirmDelete
@@ -301,7 +355,7 @@ export function ExpensesPanel({
         onConfirm={() => {
           const row = toDelete;
           if (!row) return Promise.resolve({ ok: false, error: "" });
-          return deleteExpenseAction({ id: row.id, branch_id: branchId });
+          return deleteExpenseAction({ id: row.id, branch_id: row.branch_id });
         }}
         success={dict.branchDetail.expenseDeleted}
       />
@@ -390,12 +444,40 @@ export function ExpensesPanel({
 function ExpenseFormFields({
   form,
   dict,
+  branches,
 }: {
   form: UseFormReturn<ExpenseValues>;
   dict: Dict;
+  branches?: BranchOption[];
 }): ReactNode {
   return (
     <>
+      {branches ? (
+        <FormField
+          control={form.control}
+          name="branch_id"
+          render={({ field }) => (
+            <FormItem>
+              <FormLabel>{dict.catalog.branch}</FormLabel>
+              <FormControl>
+                <BranchSelect
+                  value={field.value}
+                  onChange={field.onChange}
+                  branches={branches}
+                  placeholder={dict.catalog.chooseBranch}
+                />
+              </FormControl>
+              {branches.length === 0 ? (
+                <p className="text-muted-foreground text-xs">
+                  {dict.branches.noBranches}
+                </p>
+              ) : null}
+              <FormMessage />
+            </FormItem>
+          )}
+        />
+      ) : null}
+
       <FormField
         control={form.control}
         name="description"

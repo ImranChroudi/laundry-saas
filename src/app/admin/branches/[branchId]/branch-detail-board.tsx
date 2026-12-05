@@ -82,9 +82,11 @@ export function BranchDetailBoard({
   canAdjustCash,
   accountHasUser,
   errors,
+  enabledFeatures,
 }: {
   dict: Dict;
   branch: DetailBranch;
+  enabledFeatures: string[];
   employees: EmployeeRow[];
   services: ServiceRow[];
   expenses: ExpenseRow[];
@@ -102,17 +104,23 @@ export function BranchDetailBoard({
   errors: BranchSectionErrors;
 }) {
   const d = dict.branchDetail;
-
-  console.log("services : " , services)
+  const productsEnabled = enabledFeatures.includes("products");
+  const expensesEnabled = enabledFeatures.includes("expenses");
+  const lowStockEnabled = enabledFeatures.includes("low_stock_alerts");
 
   const [activeTab, setActiveTab] = useState("cash");
 
   const tabOptions = [
     { value: "cash", label: d.tabCash },
-    { value: "expenses", label: d.tabExpenses },
-    { value: "products", label: d.tabProducts ?? "Products" },
-    { value: "productSales", label: "مبيعات المنتجات" },
-    { value: "productSales", label: "Product Sales" },
+    ...(expensesEnabled
+      ? [{ value: "expenses", label: d.tabExpenses }]
+      : []),
+    ...(productsEnabled
+      ? [
+          { value: "products", label: d.tabProducts ?? "Products" },
+          { value: "productSales", label: "Product Sales" },
+        ]
+      : []),
     { value: "employees", label: d.tabEmployees },
     { value: "services", label: d.tabServices },
     { value: "orders", label: d.tabOrders },
@@ -170,7 +178,12 @@ export function BranchDetailBoard({
         return errors.products ? (
           <SectionError message={d.productsError ?? "Products error"} retryLabel={retryLabel} />
         ) : (
-          <ProductsPanel dict={dict} branchId={branch.id} products={products} />
+          <ProductsPanel
+            dict={dict}
+            branchId={branch.id}
+            products={products}
+            lowStockEnabled={lowStockEnabled}
+          />
         );
       case "productSales":
         return (
@@ -293,15 +306,21 @@ export function BranchDetailBoard({
             <TabsTrigger value="cash" className="shrink-0">
               {d.tabCash}
             </TabsTrigger>
-            <TabsTrigger value="expenses" className="shrink-0">
-              {d.tabExpenses}
-            </TabsTrigger>
-            <TabsTrigger value="products" className="shrink-0">
-              {d.tabProducts ?? "Products"}
-            </TabsTrigger>
-            <TabsTrigger value="productSales" className="shrink-0">
-              مبيعات المنتجات
-            </TabsTrigger>
+            {expensesEnabled ? (
+              <TabsTrigger value="expenses" className="shrink-0">
+                {d.tabExpenses}
+              </TabsTrigger>
+            ) : null}
+            {productsEnabled ? (
+              <>
+                <TabsTrigger value="products" className="shrink-0">
+                  {d.tabProducts ?? "Products"}
+                </TabsTrigger>
+                <TabsTrigger value="productSales" className="shrink-0">
+                  Product Sales
+                </TabsTrigger>
+              </>
+            ) : null}
             <TabsTrigger value="employees" className="shrink-0">
               {d.tabEmployees}
             </TabsTrigger>

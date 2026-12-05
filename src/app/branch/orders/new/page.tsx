@@ -1,5 +1,6 @@
 import { requireBranch } from "@/lib/auth/guard";
 import { assertBranchReadyForOrder } from "@/lib/attendance";
+import { getEnabledFeatures } from "@/lib/features-server";
 import { getDict } from "@/lib/i18n/get-dictionary";
 import { createClient } from "@/lib/supabase/server";
 import { TriangleAlert } from "lucide-react";
@@ -31,6 +32,10 @@ export default async function NewOrderPage({
   }
 
   const branchId = session.branch.id;
+  const features = await getEnabledFeatures(
+    session.profile.organization_id,
+    session.profile.role
+  );
 
   // An employee must register their matricule (check-in) before adding orders.
   // Blocked before any data (services/customers/order) is fetched.
@@ -114,6 +119,7 @@ export default async function NewOrderPage({
       customers={customers ?? []}
       existingOrder={existingOrder}
       employeeId={session.profile.id}
+      features={features}
     />
   );
 }

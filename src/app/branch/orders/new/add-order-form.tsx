@@ -13,6 +13,7 @@ import {
   MessageCircle,
   Search,
   Smartphone,
+  CalendarClock,
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -76,6 +77,15 @@ function isValidPhone(phone: string): boolean {
   return digits.length >= 10;
 }
 
+/** ISO timestamp -> value for <input type="datetime-local"> (local time). */
+function toDateTimeInput(iso: string | null | undefined): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
 type Service = {
   id: string;
   name: string;
@@ -111,6 +121,7 @@ type ExistingOrder = {
   delivery: boolean;
   delivery_price: number;
   delivery_address: string | null;
+  pickup_at: string | null;
   subtotal: number;
   total_price: number;
   order_items: OrderItem[];
@@ -123,6 +134,7 @@ export function AddOrderForm({
   customers,
   existingOrder,
   employeeId,
+  features = [],
 }: {
   dict: Dict;
   branchId: string;
@@ -130,10 +142,13 @@ export function AddOrderForm({
   customers: Customer[];
   existingOrder: ExistingOrder;
   employeeId: string;
+  features?: string[];
 }) {
   const router = useRouter();
   const isEditMode = !!existingOrder;
   const o = dict.orders;
+  const pickupEnabled = features.includes("pickup_scheduling");
+  const deliveryEnabled = features.includes("delivery");
 
   // Form state
   const initialCustomer = useMemo(
@@ -205,6 +220,9 @@ export function AddOrderForm({
   const [deliveryAddress, setDeliveryAddress] = useState(
     () => existingOrder?.delivery_address ?? ""
   );
+  const [pickupAt, setPickupAt] = useState(() =>
+    toDateTimeInput(existingOrder?.pickup_at)
+  );
 
   const [submitting, setSubmitting] = useState(false);
   const [validationErrors, setValidationErrors] = useState<Record<string, string>>({});
@@ -228,8 +246,8 @@ export function AddOrderForm({
   );
 
   const totalPrice = useMemo(
-    () => servicesTotal + (delivery ? deliveryPrice : 0),
-    [servicesTotal, delivery, deliveryPrice]
+    () => servicesTotal + (deliveryEnabled && delivery ? deliveryPrice : 0),
+    [servicesTotal, deliveryEnabled, delivery, deliveryPrice]
   );
 
   // Get next serial number for a service
@@ -491,9 +509,12 @@ export function AddOrderForm({
       status: "pending" as const,
       paid,
       payment_method: paymentMethod,
-      delivery,
-      delivery_price: delivery ? deliveryPrice : 0,
-      delivery_address: delivery ? deliveryAddress : null,
+      delivery: deliveryEnabled ? delivery : false,
+      delivery_price: deliveryEnabled && delivery ? deliveryPrice : 0,
+      delivery_address:
+        deliveryEnabled && delivery ? deliveryAddress : null,
+      pickup_at:
+        pickupEnabled && pickupAt ? new Date(pickupAt).toISOString() : null,
       items: orderItems.map((item) => ({
         service_id: item.service_id,
         service_name: item.service_name,
@@ -562,6 +583,7 @@ export function AddOrderForm({
     setDelivery(false);
     setDeliveryPrice(0);
     setDeliveryAddress("");
+    setPickupAt("");
     setNotifyPhone(null);
     setNotifyMessage("");
     setNotifyOpen(false);
@@ -1175,7 +1197,32 @@ export function AddOrderForm({
             </CardContent>
           </Card>
 
+          {/* Pickup */}
+          {pickupEnabled ? (
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2.5">
+                  <span className="grid size-8 place-items-center rounded-lg bg-primary/10 text-primary">
+                    <CalendarClock className="size-4" />
+                  </span>
+                  {o.pickupAt}
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="grid gap-2">
+                <Input
+                  type="datetime-local"
+                  value={pickupAt}
+                  onChange={(e) => setPickupAt(e.target.value)}
+                />
+                <p className="text-muted-foreground text-xs">
+                  {o.pickupAtHint}
+                </p>
+              </CardContent>
+            </Card>
+          ) : null}
+
           {/* Delivery */}
+          {deliveryEnabled ? (
           <Card>
             <CardHeader>
               <CardTitle className="flex items-center gap-2.5">
@@ -1232,6 +1279,7 @@ export function AddOrderForm({
               )}
             </CardContent>
           </Card>
+          ) : null}
         </div>
 
         {/* Price Summary */}
@@ -1249,7 +1297,7 @@ export function AddOrderForm({
                 {formatMoney(dict, servicesTotal)} {o.currency}
               </span>
             </div>
-            {delivery && deliveryPrice > 0 && (
+            {deliveryEnabled && delivery && deliveryPrice > 0 && (
               <div className="flex justify-between">
                 <span className="text-muted-foreground">{o.deliveryPriceLabel}</span>
                 <span className="font-semibold tabular-nums">

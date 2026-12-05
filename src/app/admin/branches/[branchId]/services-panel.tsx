@@ -13,6 +13,10 @@ import {
   updateServiceAction,
   upsertServiceAction,
 } from "@/actions/branch-operations";
+import {
+  BranchSelect,
+  type BranchOption,
+} from "@/components/admin/branch-select";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -54,7 +58,6 @@ import { CrudPanel } from "./crud-panel";
 import { RowFormDialog } from "./row-form-dialog";
 import type { ServiceRow } from "./types";
 import { usePagedRows } from "./use-paged-rows";
-import { cn } from "cn";
 
 const PAGE_SIZE = 8;
 
@@ -62,47 +65,69 @@ export function ServicesPanel({
   dict,
   branchId,
   services,
+  branches,
 }: {
   dict: Dict;
-  branchId: string;
+  branchId?: string;
   services: ServiceRow[];
+  branches?: BranchOption[];
 }) {
   console.log("services panel", services);
   const router = useRouter();
   const [pending, startTransition] = useTransition();
 
   const [showDeleted, setShowDeleted] = useState(false);
+  const [branchFilter, setBranchFilter] = useState("all");
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<ServiceRow | null>(null);
   const [toDelete, setToDelete] = useState<ServiceRow | null>(null);
 
+  const multiBranch = !!branches && branches.length > 0;
+  const branchNames = useMemo(
+    () => new Map((branches ?? []).map((branch) => [branch.id, branch.name])),
+    [branches],
+  );
+  const scoped = useMemo(
+    () =>
+      multiBranch && branchFilter !== "all"
+        ? services.filter((s) => s.branch_id === branchFilter)
+        : services,
+    [services, branchFilter, multiBranch],
+  );
+
   const rows = useMemo(
-    () => (showDeleted ? services : services.filter((s) => !s.is_deleted)),
-    [services, showDeleted],
+    () => (showDeleted ? scoped : scoped.filter((s) => !s.is_deleted)),
+    [scoped, showDeleted],
   );
 
   const { setPage, pageCount, safePage, visible } = usePagedRows(
     rows,
     PAGE_SIZE,
   );
+
+  const defaultBranchId =
+    branchFilter !== "all"
+      ? branchFilter
+      : (branchId ?? (branches?.length === 1 ? branches[0].id : ""));
+
   const serviceInitialValues = useMemo<DefaultValues<ServiceValues>>(
     () =>
       editing
         ? {
-            branch_id: branchId,
+            branch_id: editing.branch_id,
             name: editing.name,
             price: editing.price,
             has_serial: editing.has_serial,
             serial_number: editing.serial_number ?? "",
           }
         : {
-            branch_id: branchId,
+            branch_id: defaultBranchId,
             name: "",
             price: undefined,
             has_serial: false,
             serial_number: "",
           },
-    [editing, branchId],
+    [editing, defaultBranchId],
   );
 
   function run(
@@ -126,16 +151,32 @@ export function ServicesPanel({
         dict={dict}
         toolbar={
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <label className="flex items-center gap-2 text-sm">
-              <Checkbox
-                checked={showDeleted}
-                onCheckedChange={(v) => {
-                  setShowDeleted(v === true);
-                  setPage(1);
-                }}
-              />
-              {dict.branchDetail.showDeletedServices}
-            </label>
+            <div className="flex flex-wrap items-center gap-3">
+              {multiBranch ? (
+                <div className="w-full sm:w-52">
+                  <BranchSelect
+                    value={branchFilter}
+                    onChange={(value) => {
+                      setBranchFilter(value);
+                      setPage(1);
+                    }}
+                    branches={branches}
+                    allLabel={dict.catalog.allBranches}
+                    placeholder={dict.catalog.chooseBranch}
+                  />
+                </div>
+              ) : null}
+              <label className="flex items-center gap-2 text-sm">
+                <Checkbox
+                  checked={showDeleted}
+                  onCheckedChange={(v) => {
+                    setShowDeleted(v === true);
+                    setPage(1);
+                  }}
+                />
+                {dict.branchDetail.showDeletedServices}
+              </label>
+            </div>
             <Button
               onClick={() => {
                 setEditing(null);
@@ -174,6 +215,9 @@ export function ServicesPanel({
             <TableHeader>
               <TableRow>
                 <TableHead>{dict.branchDetail.serviceName}</TableHead>
+                {multiBranch ? (
+                  <TableHead>{dict.catalog.branch}</TableHead>
+                ) : null}
                 <TableHead>{dict.branchDetail.price}</TableHead>
                 <TableHead>{dict.branchDetail.serialNumber}</TableHead>
                 <TableHead>{dict.branches.status}</TableHead>
@@ -186,6 +230,11 @@ export function ServicesPanel({
               {visible.map((s) => (
                 <TableRow key={s.id}>
                   <TableCell className="font-medium">{s.name}</TableCell>
+                  {multiBranch ? (
+                    <TableCell className="text-muted-foreground text-sm">
+                      {branchNames.get(s.branch_id) ?? "—"}
+                    </TableCell>
+                  ) : null}
                   <TableCell className="font-medium" dir="ltr">
                     {formatMoney(dict, s.price)}
                   </TableCell>
@@ -221,7 +270,7 @@ export function ServicesPanel({
                           () =>
                             restoreServiceAction({
                               id: s.id,
-                              branch_id: branchId,
+                              branch_id: s.branch_id,
                             }),
                           dict.branchDetail.serviceRestored,
                         )
@@ -246,6 +295,11 @@ export function ServicesPanel({
                   <Badge variant="default">{dict.branches.active}</Badge>
                 )}
               </div>
+              {multiBranch ? (
+                <p className="text-muted-foreground mt-1 text-xs">
+                  {dict.catalog.branch}: {branchNames.get(s.branch_id) ?? "—"}
+                </p>
+              ) : null}
               <dl className="text-muted-foreground mt-2 grid gap-1 text-sm">
                 <div className="flex items-center gap-2">
                   <dd className="ms-0 font-medium" dir="ltr">
@@ -272,7 +326,7 @@ export function ServicesPanel({
                       () =>
                         restoreServiceAction({
                           id: s.id,
-                          branch_id: branchId,
+                          branch_id: s.branch_id,
                         }),
                       dict.branchDetail.serviceRestored,
                     )
@@ -303,7 +357,14 @@ export function ServicesPanel({
             : upsertServiceAction(values)
         }
       >
-        {(form) => <ServiceFormFields form={form} dict={dict} />}
+        {(form) => (
+          <ServiceFormFields
+            form={form}
+            dict={dict}
+            branches={branches}
+            editing={editing !== null}
+          />
+        )}
       </RowFormDialog>
 
       <ConfirmDelete
@@ -320,7 +381,7 @@ export function ServicesPanel({
         onConfirm={() => {
           const row = toDelete;
           if (!row) return Promise.resolve({ ok: false, error: "" });
-          return softDeleteServiceAction({ id: row.id, branch_id: branchId });
+          return softDeleteServiceAction({ id: row.id, branch_id: row.branch_id });
         }}
         success={dict.branchDetail.serviceDeleted}
       />
@@ -380,13 +441,44 @@ function ServiceRowActions({
 function ServiceFormFields({
   form,
   dict,
+  branches,
+  editing,
 }: {
   form: UseFormReturn<ServiceValues>;
   dict: Dict;
+  branches?: BranchOption[];
+  editing: boolean;
 }): ReactNode {
   const hasSerial = form.watch("has_serial");
   return (
     <>
+      {branches ? (
+        <FormField
+          control={form.control}
+          name="branch_id"
+          render={({ field }) => (
+            <FormItem>
+              <FormLabel>{dict.catalog.branch}</FormLabel>
+              <FormControl>
+                <BranchSelect
+                  value={field.value}
+                  onChange={field.onChange}
+                  branches={branches}
+                  placeholder={dict.catalog.chooseBranch}
+                  disabled={editing}
+                />
+              </FormControl>
+              {branches.length === 0 ? (
+                <p className="text-muted-foreground text-xs">
+                  {dict.branches.noBranches}
+                </p>
+              ) : null}
+              <FormMessage />
+            </FormItem>
+          )}
+        />
+      ) : null}
+
       <FormField
         control={form.control}
         name="name"
