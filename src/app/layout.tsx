@@ -48,7 +48,7 @@ export default async function RootLayout({
       localization={lang === "fr" ? frFR : arSA}
       signInUrl="/login"
       signUpUrl="/sign-up"
-      afterSignOutUrl="/login"
+      afterSignOutUrl="/"
       appearance={{
         variables: {
           colorPrimary: "#2563eb",

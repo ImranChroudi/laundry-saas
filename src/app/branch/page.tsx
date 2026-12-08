@@ -10,6 +10,10 @@ export const dynamic = "force-dynamic";
 
 export default async function BranchHomePage() {
   const [session, dict] = await Promise.all([requireBranch(), getDict()]);
+  const features = await getEnabledFeatures(
+    session.profile.organization_id,
+    session.profile.role
+  );
 
   let todayAttendance: {
     id: string;
@@ -35,7 +39,7 @@ export default async function BranchHomePage() {
       .eq("branch_id", session.branch.id)
       .eq("is_deleted", false)
       .order("name", { ascending: true });
-    products = (prods ?? []).map((p: any) => ({ ...p, price: Number(p.price) }));
+    products = (prods ?? []).map((p) => ({ ...p, price: Number(p.price) }));
   }
 
   return (
@@ -47,6 +51,7 @@ export default async function BranchHomePage() {
       employees={session.employees}
       todayAttendance={todayAttendance}
       products={products}
+      features={features}
     />
   );
 }

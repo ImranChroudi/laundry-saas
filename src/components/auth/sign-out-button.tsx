@@ -34,14 +34,14 @@ export function SignOutButton({ dict }: { dict: Dict }) {
   async function handleSignOut() {
     setPending(true);
     try {
-      await signOut();
+      await signOut({ redirectUrl: "/" });
     } catch (error) {
       console.error("[auth] sign out failed:", error);
       toast.error(dict.common.signOutError);
       setPending(false);
       return;
     }
-    window.location.replace("/login");
+    window.location.replace("/");
   }
 
   return (

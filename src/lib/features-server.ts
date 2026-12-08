@@ -18,7 +18,10 @@ export type OrganizationFeatureState = {
   planName: string | null;
   /** Features included in the plan (all features when there is no plan). */
   planFeatures: FeatureKey[];
-  /** Plan features the organization has switched on. */
+  /**
+   * Plan features that are active for the organization. Organization admins
+   * can no longer toggle these; only a super admin can override them.
+   */
   enabled: FeatureKey[];
   /**
    * False when the plan tables are not available yet (migration 0033 not
@@ -102,8 +105,8 @@ export const getOrganizationFeatures = cache(
       overrides.set(row.feature_key, row.enabled);
     }
 
-    // A plan feature is enabled unless the organization explicitly turned it
-    // off. Features outside the plan are never enabled.
+    // A plan feature is enabled unless a super admin explicitly turned it off.
+    // Features outside the plan are never enabled.
     const enabled = planFeatures.filter((key) => overrides.get(key) !== false);
 
     return {

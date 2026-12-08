@@ -70,6 +70,7 @@ export function BranchFormDialog({
       name: "",
       email: "",
       phone: "",
+      password: "",
       id: undefined,
       is_active: true,
     },
@@ -84,9 +85,17 @@ export function BranchFormDialog({
               name: branch.name,
               email: branch.email,
               phone: branch.phone ?? "",
+              password: "",
               is_active: branch.is_active,
             }
-          : { name: "", email: "", phone: "", id: undefined, is_active: true }
+          : {
+              name: "",
+              email: "",
+              phone: "",
+              password: "",
+              id: undefined,
+              is_active: true,
+            }
       );
     }
   }, [open, branch, editing, form]);
@@ -179,6 +188,31 @@ export function BranchFormDialog({
                 </FormItem>
               )}
             />
+
+            {!editing ? (
+              <FormField
+                control={form.control}
+                name="password"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>{dict.branches.loginPassword}</FormLabel>
+                    <FormControl>
+                      <Input
+                        type="password"
+                        dir="ltr"
+                        placeholder="••••••••"
+                        autoComplete="new-password"
+                        {...field}
+                      />
+                    </FormControl>
+                    <p className="text-muted-foreground text-xs">
+                      {dict.branches.loginPasswordHint}
+                    </p>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+            ) : null}
 
             {editing ? (
               <FormField

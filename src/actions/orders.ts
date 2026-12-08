@@ -173,6 +173,78 @@ async function resolveCustomerId(
   };
 }
 
+/**
+ * Persist the name/phone typed on the order form onto the attached customer.
+ *
+ * Orders only store `customer_id`, so edits made in the order form would
+ * otherwise be discarded. Callers pass an explicit `customer_id`, so merely
+ * typing a name that happens to share an existing phone never renames someone.
+ */
+async function syncCustomerDetails(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  branchId: string,
+  customerId: string,
+  input: { customer_name?: string | null; customer_phone?: string | null },
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const dict = await getDict();
+  const name = input.customer_name?.trim() ?? "";
+  const rawPhone = input.customer_phone?.trim() ?? "";
+  if (!name && !rawPhone) return { ok: true };
+
+  const { data: current } = await supabase
+    .from("customers")
+    .select("id, customer_number, name, phone")
+    .eq("id", customerId)
+    .eq("branch_id", branchId)
+    .maybeSingle();
+  if (!current) return { ok: true };
+
+  const nextName = name || current.name;
+  const nextPhone = rawPhone
+    ? (normalizeMoroccanPhone(rawPhone) ?? rawPhone)
+    : current.phone;
+
+  if (nextName === current.name && nextPhone === current.phone) {
+    return { ok: true };
+  }
+
+  // One phone belongs to one customer per branch.
+  if (nextPhone && nextPhone !== current.phone) {
+    const { data: candidates } = await supabase
+      .from("customers")
+      .select("id, customer_number, phone")
+      .eq("branch_id", branchId)
+      .eq("is_deleted", false)
+      .not("phone", "is", null);
+    const duplicate = findCustomerMatchByPhone(candidates ?? [], nextPhone);
+    if (duplicate && duplicate.id !== current.id) {
+      return {
+        ok: false,
+        error: dict.customers.duplicateByPhone.replace(
+          "{number}",
+          String(duplicate.customer_number),
+        ),
+      };
+    }
+  }
+
+  const { error } = await supabase
+    .from("customers")
+    .update({
+      name: nextName,
+      phone: nextPhone,
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", current.id)
+    .eq("branch_id", branchId);
+
+  if (error) {
+    console.error("Customer detail sync error:", error);
+    return { ok: false, error: dict.orders.genericError };
+  }
+  return { ok: true };
+}
+
 // ── List (server-side filtering + pagination) ────────────────────────────────
 
 export type OrderListItem = {
@@ -188,6 +260,8 @@ export type OrderListItem = {
   delivery_price: number;
   delivery_address: string | null;
   pickup_at: string | null;
+  source: string;
+  customer_note: string | null;
   created_at: string;
   updated_at: string | null;
   completed_at: string | null;
@@ -429,6 +503,17 @@ export async function createOrderAction(
   );
   if (!customer.ok) return customer;
 
+  // Apply name/phone edits made to a customer picked in the form.
+  if (customer.customerId && parsed.data.customer_id) {
+    const synced = await syncCustomerDetails(
+      supabase,
+      scope.branchId,
+      customer.customerId,
+      parsed.data,
+    );
+    if (!synced.ok) return synced;
+  }
+
   // Atomically claim the next order number for this branch. The RPC upserts a
   // per-branch counter (row-lock + increment) so concurrent requests from the
   // same branch can never receive the same number. The orders
@@ -610,6 +695,7 @@ export async function createOrderAction(
   }
 
   revalidatePath("/branch/orders");
+  revalidatePath("/branch/customers");
   revalidatePath("/");
   return {
     ok: true,
@@ -667,6 +753,19 @@ export async function updateOrderAction(
     parsed.data,
   );
   if (!customer.ok) return customer;
+
+  // Editing a client's name/phone from the order form must persist on the
+  // customer record itself: the order only stores customer_id, so without
+  // this the edits were silently discarded.
+  if (customer.customerId && parsed.data.customer_id) {
+    const synced = await syncCustomerDetails(
+      supabase,
+      scope.branchId,
+      customer.customerId,
+      parsed.data,
+    );
+    if (!synced.ok) return synced;
+  }
 
   // Track payment timestamp.
   let paidAtUpdate: string | null | undefined = undefined;
@@ -795,6 +894,7 @@ export async function updateOrderAction(
   }
 
   revalidatePath("/branch/orders");
+  revalidatePath("/branch/customers");
   revalidatePath("/");
   return { ok: true, orderId: parsed.data.id };
 }

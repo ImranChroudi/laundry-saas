@@ -6,9 +6,12 @@ import {
   BarChart3,
   Building2,
   Check,
+  Laptop,
   ShieldCheck,
   ShoppingBag,
+  Smartphone,
   Sparkles,
+  Tablet,
   UserCheck,
   Wallet,
 } from "lucide-react";
@@ -91,6 +94,65 @@ export default async function Home() {
     { title: l.how.step1Title, description: l.how.step1Description },
     { title: l.how.step2Title, description: l.how.step2Description },
     { title: l.how.step3Title, description: l.how.step3Description },
+  ];
+
+  const devices = [
+    {
+      icon: Smartphone,
+      title: l.devices.phoneTitle,
+      description: l.devices.phoneDescription,
+      mockup: (
+        <div className="relative flex h-28 w-14 flex-col rounded-[0.9rem] border-[3px] border-foreground/15 bg-background p-1.5 shadow-sm">
+          <span className="mx-auto mb-1.5 h-1 w-4 rounded-full bg-foreground/15" />
+          <div className="h-4 rounded bg-primary/20" />
+          <div className="mt-1 h-2 rounded bg-muted" />
+          <div className="mt-1 h-2 rounded bg-muted" />
+          <div className="mt-1 h-6 rounded bg-secondary/20" />
+          <div className="mt-auto h-1 w-6 self-center rounded-full bg-foreground/10" />
+        </div>
+      ),
+    },
+    {
+      icon: Tablet,
+      title: l.devices.tabletTitle,
+      description: l.devices.tabletDescription,
+      mockup: (
+        <div className="relative flex h-28 w-[5.5rem] flex-col rounded-[0.7rem] border-[3px] border-foreground/15 bg-background p-1.5 shadow-sm">
+          <div className="flex gap-1">
+            <div className="h-3 w-8 rounded bg-primary/20" />
+            <div className="h-3 flex-1 rounded bg-muted" />
+          </div>
+          <div className="mt-1 grid grid-cols-2 gap-1">
+            <div className="h-8 rounded bg-muted/70" />
+            <div className="h-8 rounded bg-secondary/20" />
+          </div>
+          <div className="mt-1 h-2 rounded bg-muted" />
+          <div className="mt-1 h-2 w-2/3 rounded bg-muted" />
+        </div>
+      ),
+    },
+    {
+      icon: Laptop,
+      title: l.devices.laptopTitle,
+      description: l.devices.laptopDescription,
+      mockup: (
+        <div className="flex flex-col items-center">
+          <div className="relative flex h-20 w-32 flex-col rounded-t-[0.5rem] border-[3px] border-b-0 border-foreground/15 bg-background p-1.5 shadow-sm">
+            <div className="flex gap-1">
+              <div className="h-2 w-10 rounded bg-primary/20" />
+              <div className="h-2 flex-1 rounded bg-muted" />
+            </div>
+            <div className="mt-1 flex gap-1">
+              <div className="h-5 flex-1 rounded bg-muted/70" />
+              <div className="h-5 flex-1 rounded bg-muted/70" />
+              <div className="h-5 flex-1 rounded bg-muted/70" />
+            </div>
+            <div className="mt-1 h-4 rounded bg-secondary/15" />
+          </div>
+          <div className="h-1.5 w-36 rounded-b-[0.4rem] bg-foreground/15" />
+        </div>
+      ),
+    },
   ];
 
   const softwareSchema = {
@@ -371,6 +433,54 @@ export default async function Home() {
                 </div>
               ))}
             </div>
+          </div>
+        </section>
+
+        {/* ---------------- Devices ---------------- */}
+        <section id="devices" className="scroll-mt-24 border-y border-border/60 bg-muted/25 py-16 sm:py-20">
+          <div className="mx-auto w-full max-w-6xl px-4 sm:px-6">
+            <div className="mx-auto max-w-2xl text-center">
+              <Badge variant="outline" className="mb-3 bg-background/70">
+                {l.devices.eyebrow}
+              </Badge>
+              <h2 className="font-heading text-3xl font-extrabold tracking-tight sm:text-4xl">
+                {l.devices.title}
+              </h2>
+              <p className="text-muted-foreground mt-3 text-sm leading-relaxed sm:text-base">
+                {l.devices.description}
+              </p>
+            </div>
+
+            <div className="mt-10 grid gap-4 sm:grid-cols-3">
+              {devices.map(({ icon: Icon, title, description, mockup }) => (
+                <div
+                  key={title}
+                  className="group overflow-hidden rounded-2xl border border-border/70 bg-card shadow-card transition-all duration-200 hover:-translate-y-0.5 hover:shadow-card-hover"
+                >
+                  <div
+                    aria-hidden="true"
+                    className="flex h-40 items-center justify-center bg-gradient-to-br from-primary/[0.07] via-muted/30 to-secondary/[0.08]"
+                  >
+                    {mockup}
+                  </div>
+                  <div className="p-5">
+                    <div className="flex items-center gap-2.5">
+                      <span className="grid size-9 place-items-center rounded-lg bg-primary/10 text-primary transition-colors group-hover:bg-primary group-hover:text-primary-foreground">
+                        <Icon className="size-4" />
+                      </span>
+                      <h3 className="font-heading text-base font-bold">{title}</h3>
+                    </div>
+                    <p className="text-muted-foreground mt-2 text-sm leading-relaxed">
+                      {description}
+                    </p>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <p className="text-muted-foreground mt-6 text-center text-xs">
+              {l.devices.note}
+            </p>
           </div>
         </section>
 

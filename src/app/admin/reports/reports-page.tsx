@@ -13,15 +13,10 @@ import {
   TrendingUp,
   Loader2,
   RefreshCw,
-  ChevronLeft,
-  ChevronRight,
 } from "lucide-react";
-import { format } from "date-fns";
 
 import {
-  getAttendanceAction,
   getStatsAction,
-  type AttendanceData,
   type StatsData,
   type TimePeriod,
 } from "@/actions/reports";
@@ -36,14 +31,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
 import { toast } from "sonner";
 import type { Dict } from "@/lib/i18n/dictionaries";
 
@@ -66,10 +53,8 @@ export function ReportsPage({
   const [appliedEnd, setAppliedEnd] = useState<string | undefined>();
 
   const [stats, setStats] = useState<StatsData | null>(null);
-  const [attendance, setAttendance] = useState<AttendanceData[]>([]);
   const [loading, setLoading] = useState(true);
   const [reload, setReload] = useState(0);
-  const [attendancePage, setAttendancePage] = useState(1);
   const loadStartedAt = useRef(0);
 
   /** Keep the loader on screen for a perceivable minimum so a fast local API
@@ -85,10 +70,7 @@ export function ReportsPage({
       startDate: appliedStart,
       endDate: appliedEnd,
     };
-    Promise.all([
-      getStatsAction(filters),
-      getAttendanceAction(filters),
-    ]).then(([statsResult, attendanceResult]) => {
+    getStatsAction(filters).then((statsResult) => {
       if (cancelled) return;
       const resolve = (apply: () => void) => {
         const elapsed = Date.now() - loadStartedAt.current;
@@ -105,13 +87,8 @@ export function ReportsPage({
         });
         return;
       }
-      if (!attendanceResult.ok) {
-        resolve(() => setLoading(false));
-        return;
-      }
       resolve(() => {
         setStats(statsResult.data);
-        setAttendance(attendanceResult.data);
         setLoading(false);
       });
     });
@@ -131,17 +108,6 @@ export function ReportsPage({
       setLoading(true);
     });
   }
-
-  const ATTENDANCE_PER_PAGE = 5;
-  const attendancePages = Math.max(
-    1,
-    Math.ceil(attendance.length / ATTENDANCE_PER_PAGE)
-  );
-  const attendancePageSafe = Math.min(attendancePage, attendancePages);
-  const attendanceDays = attendance.slice(
-    (attendancePageSafe - 1) * ATTENDANCE_PER_PAGE,
-    attendancePageSafe * ATTENDANCE_PER_PAGE
-  );
 
   const statCards = [
     {
@@ -344,87 +310,8 @@ export function ReportsPage({
 </section>
             ) : null}
 
-          <Card>
-            <CardHeader>
-              <CardTitle>{dict.reports.attendance}</CardTitle>
-            </CardHeader>
-            <CardContent>
-              {attendance.length === 0 ? (
-                <EmptyState
-                  icon={Clock4}
-                  title={dict.reports.noAttendanceData}
-                  description={dict.reports.noAttendanceData}
-                />
-              ) : (
-                <div className="space-y-5">
-                  {attendanceDays.map((day) => (
-                    <div key={day.date}>
-                      <p className="mb-2 text-sm font-medium">{day.date}</p>
-                      <Table>
-                        <TableHeader>
-                          <TableRow>
-                            <TableHead>{dict.reports.employeeName}</TableHead>
-                            <TableHead>{dict.reports.matricule}</TableHead>
-                            <TableHead>{dict.reports.firstLogin}</TableHead>
-                            <TableHead>{dict.reports.lastLogout}</TableHead>
-                          </TableRow>
-                        </TableHeader>
-                        <TableBody>
-                          {day.employees.map((emp) => (
-                            <TableRow key={`${day.date}-${emp.id}`}>
-                              <TableCell className="font-medium">{emp.name}</TableCell>
-                              <TableCell className="tabular-nums">{emp.matricule}</TableCell>
-                              <TableCell className="tabular-nums">
-                                {formatTime(emp.first_login)}
-                              </TableCell>
-                              <TableCell className="tabular-nums">
-                                {emp.last_logout ? formatTime(emp.last_logout) : "—"}
-                              </TableCell>
-                            </TableRow>
-                          ))}
-                        </TableBody>
-                      </Table>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </CardContent>
-            {attendance.length > 0 && attendancePages > 1 ? (
-              <div className="flex items-center justify-between border-t p-4">
-                <p className="text-muted-foreground text-sm">
-                  {dict.reports.pageOf
-                    .replace("{current}", attendancePageSafe.toString())
-                    .replace("{total}", attendancePages.toString())}
-                </p>
-                <div className="flex gap-2">
-                  <Button
-                    variant="outline"
-                    size="icon"
-                    disabled={attendancePageSafe === 1}
-                    onClick={() => setAttendancePage((p) => p - 1)}
-                  >
-                    <ChevronRight />
-                  </Button>
-                  <Button
-                    variant="outline"
-                    size="icon"
-                    disabled={attendancePageSafe === attendancePages}
-                    onClick={() => setAttendancePage((p) => p + 1)}
-                  >
-                    <ChevronLeft />
-                  </Button>
-                </div>
-              </div>
-            ) : null}
-          </Card>
         </>
       )}
     </div>
   );
-}
-
-function formatTime(value: string) {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return value;
-  return format(date, "HH:mm");
 }

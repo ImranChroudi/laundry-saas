@@ -10,6 +10,11 @@ import {
   getSessionProfile,
   type AdminUser,
 } from "@/lib/auth/guard";
+import {
+  provisionBranchLogin,
+  updateBranchLoginEmail,
+  type BranchLoginFailure,
+} from "@/lib/auth/branch-login";
 import { canOperate } from "@/lib/auth/roles";
 import { getDict } from "@/lib/i18n/get-dictionary";
 import type { Dict } from "@/lib/i18n/dictionaries";
@@ -46,6 +51,17 @@ function mapInsertError(dict: Dict, message: string): string {
   if (/branches_email_active_uq/.test(message)) return dict.branches.emailTaken;
   if (/branches_phone_active_uq/.test(message)) return dict.branches.phoneTaken;
   return dict.branches.genericError;
+}
+
+function mapLoginError(dict: Dict, reason: BranchLoginFailure): string {
+  switch (reason) {
+    case "password_policy":
+      return dict.validation.passwordPolicy;
+    case "email_taken":
+      return dict.branches.emailTaken;
+    default:
+      return dict.branches.genericError;
+  }
 }
 
 /**
@@ -124,6 +140,25 @@ export async function createBranchAction(
     return { ok: false, error: mapInsertError(dict, branchError?.message ?? dict.branches.genericError) };
   }
 
+  // The branch and its login are created together: the password entered in the
+  // "add branch" dialog provisions the Clerk user immediately. If that fails,
+  // roll the branch back so no branch is left without a way to sign in.
+  const login = await provisionBranchLogin({
+    organizationId: session.profile.organization_id,
+    branchId: branch.id,
+    password: parsed.data.password,
+  });
+
+  if (!login.ok) {
+    console.warn("[branches] branch login provisioning failed, rolling back", {
+      branchId: branch.id,
+      reason: login.reason,
+    });
+    await service.from("branch_user_access").delete().eq("branch_id", branch.id);
+    await service.from("branches").delete().eq("id", branch.id);
+    return { ok: false, error: mapLoginError(dict, login.reason) };
+  }
+
   // The creator must be able to operate the branch immediately (self-service
   // organizations have no super admin to assign access afterwards).
   const { error: accessError } = await service
@@ -163,6 +198,13 @@ export async function updateBranchAction(
   if (!access.ok) return access;
 
   const supabase = await createClient();
+
+  const { data: current } = await supabase
+    .from("branches")
+    .select("email, organization_id")
+    .eq("id", parsed.data.id)
+    .maybeSingle();
+
   const { error } = await supabase
     .from("branches")
     .update({
@@ -175,6 +217,29 @@ export async function updateBranchAction(
 
   if (error) {
     return { ok: false, error: mapInsertError(dict, error.message) };
+  }
+
+  // The branch e-mail is also the Clerk login identifier. When it changes we
+  // must update the Clerk user + profile, otherwise the branch can no longer
+  // sign in with the new address.
+  if (
+    current &&
+    current.email.toLowerCase() !== parsed.data.email.toLowerCase()
+  ) {
+    const sync = await updateBranchLoginEmail({
+      organizationId: current.organization_id,
+      branchId: parsed.data.id,
+      email: parsed.data.email,
+    });
+
+    if (!sync.ok) {
+      // Roll the branch e-mail back so the table and Clerk never diverge.
+      await supabase
+        .from("branches")
+        .update({ email: current.email })
+        .eq("id", parsed.data.id);
+      return { ok: false, error: mapLoginError(dict, sync.reason) };
+    }
   }
 
   revalidatePath("/admin/branches");

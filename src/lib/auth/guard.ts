@@ -85,6 +85,58 @@ export type AdminUser = {
 
 // ── Session → profile resolution ─────────────────────────────────────────────
 
+type LookupError = {
+  code?: string | null;
+  message?: string | null;
+  details?: string | null;
+  hint?: string | null;
+};
+
+const LOOKUP_ATTEMPTS = 3;
+
+/**
+ * Supabase/PostgREST can fail with a network or gateway error whose body is an
+ * empty JSON object (`{}`). That carries no code/message, so retrying is the
+ * only way to tell a blip apart from a real failure. Query errors (invalid
+ * column, RLS, missing key) are reported immediately.
+ */
+function isTransientLookupError(error: LookupError): boolean {
+  if (!error.code && !error.message && !error.details) return true;
+  if (error.code === "PGRST000") return true; // PostgREST cannot reach the DB
+  return /fetch failed|abort|timeout|network|econn|etimedout|enotfound|eai_again|socket/i.test(
+    `${error.message ?? ""} ${error.details ?? ""}`
+  );
+}
+
+function logLookupError(label: string, error: LookupError): void {
+  console.error(`[auth] ${label} failed:`, {
+    code: error.code || "(none)",
+    message: error.message || "(none)",
+    details: error.details || "(none)",
+    hint: error.hint || "(none)",
+  });
+}
+
+/** Run a profile lookup, retrying only transient transport failures. */
+async function lookupProfile<T>(
+  run: () => PromiseLike<{ data: T; error: LookupError | null }>
+): Promise<{ data: T | null; error: LookupError | null }> {
+  let lastError: LookupError | null = null;
+
+  for (let attempt = 0; attempt < LOOKUP_ATTEMPTS; attempt++) {
+    const { data, error } = await run();
+    if (!error) return { data, error: null };
+
+    lastError = error;
+    if (!isTransientLookupError(error) || attempt === LOOKUP_ATTEMPTS - 1) {
+      break;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 150 * 2 ** attempt));
+  }
+
+  return { data: null, error: lastError };
+}
+
 /**
  * Resolve the signed-in Clerk user to a `profiles` row.
  *
@@ -108,14 +160,16 @@ async function resolveProfileForClerkUser(
 ): Promise<SessionProfile | null> {
   const service = createServiceClient();
 
-  const { data: linked, error: linkedError } = await service
-    .from("profiles")
-    .select(PROFILE_SELECT)
-    .eq("clerk_id", clerkUserId)
-    .maybeSingle();
+  const { data: linked, error: linkedError } = await lookupProfile(() =>
+    service
+      .from("profiles")
+      .select(PROFILE_SELECT)
+      .eq("clerk_id", clerkUserId)
+      .maybeSingle()
+  );
 
   if (linkedError) {
-    console.error("[auth] profile lookup by clerk_id failed:", linkedError);
+    logLookupError("profile lookup by clerk_id", linkedError);
     return null;
   }
   if (linked) {
@@ -135,15 +189,17 @@ async function resolveProfileForClerkUser(
   if (!email) return null;
 
   const pattern = email.replace(/[\\%_]/g, (char) => `\\${char}`);
-  const { data: byEmailRows, error: emailError } = await service
-    .from("profiles")
-    .select(PROFILE_SELECT)
-    .is("clerk_id", null)
-    .ilike("email", pattern)
-    .limit(2);
+  const { data: byEmailRows, error: emailError } = await lookupProfile(() =>
+    service
+      .from("profiles")
+      .select(PROFILE_SELECT)
+      .is("clerk_id", null)
+      .ilike("email", pattern)
+      .limit(2)
+  );
 
   if (emailError) {
-    console.error("[auth] profile lookup by email failed:", emailError);
+    logLookupError("profile lookup by email", emailError);
     return null;
   }
 
@@ -262,7 +318,7 @@ export async function requireRole(
   return session;
 }
 
-/** Gate restricted to active super admins (user management, counters...). */
+/** Gate restricted to active super admins (e.g. user management). */
 export async function requireSuperAdmin(): Promise<AdminUser> {
   return requireRole([ROLE.SUPER_ADMIN]);
 }

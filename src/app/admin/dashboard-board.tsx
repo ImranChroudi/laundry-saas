@@ -2,14 +2,10 @@
 
 import {
   Banknote,
-  BarChart3,
-  Building2,
   CheckCircle2,
   CheckCheck,
-  ChevronRight,
   RefreshCw,
   ReceiptText,
-  ShieldCheck,
   ShoppingBag,
   TriangleAlert,
   UserPlus,
@@ -17,11 +13,8 @@ import {
   Wallet,
   LogIn,
   LogOut,
-  Landmark,
   TrendingUp,
-  PieChart,
 } from "lucide-react";
-import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 
@@ -40,7 +33,6 @@ import {
   getAdminDashboardAction,
   type AdminDashboardReport,
 } from "@/actions/admin-dashboard";
-import { canManageUsers, canOperate, type Role } from "@/lib/auth/roles";
 import { formatMoney, formatTime } from "@/lib/format";
 import type { Dict } from "@/lib/i18n/dictionaries";
 import { cn } from "cn";
@@ -69,16 +61,11 @@ type StatDef = {
 export function DashboardBoard({
   dict,
   adminName,
-  role,
-  features,
 }: {
   dict: Dict;
   adminName: string;
-  role: Role;
-  features: string[];
 }) {
   const d = dict.adminDashboard;
-  const enabledFeatures = new Set(features);
   const [report, setReport] = useState<AdminDashboardReport | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -189,39 +176,6 @@ export function DashboardBoard({
     ? stats.filter((s) => !s.showWhen || s.showWhen(report))
     : [];
 
-  const quickLinks = [
-    {
-      href: "/admin/reports",
-      label: dict.common.navReports,
-      icon: <BarChart3 className="size-5" />,
-      visible: canOperate(role) && enabledFeatures.has("reports"),
-    },
-    {
-      href: "/admin/service-distribution",
-      label: dict.reports.serviceDistribution,
-      icon: <PieChart className="size-5" />,
-      visible: canOperate(role) && enabledFeatures.has("reports"),
-    },
-    {
-      href: "/admin/branches",
-      label: dict.common.navBranches,
-      icon: <Building2 className="size-5" />,
-      visible: canOperate(role),
-    },
-    {
-      href: "/super-admin/organizations",
-      label: dict.common.navOrganizations,
-      icon: <Landmark className="size-5" />,
-      visible: canManageUsers(role),
-    },
-    {
-      href: "/super-admin/users",
-      label: dict.common.navUsers,
-      icon: <ShieldCheck className="size-5" />,
-      visible: canManageUsers(role),
-    },
-  ].filter((link) => link.visible);
-
   return (
     <div className="grid gap-6">
       {/* Header */}
@@ -242,27 +196,6 @@ export function DashboardBoard({
           {refreshing ? d.updating : d.refresh}
         </Button>
       </div>
-
-      {/* روابط سريعة */}
-      {quickLinks.length > 0 ? (
-        <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {quickLinks.map((link) => (
-            <Link
-              key={link.href}
-              href={link.href}
-              className="group flex items-center justify-between gap-3 rounded-2xl border bg-card p-4 transition-colors hover:bg-muted/50"
-            >
-              <span className="flex items-center gap-3">
-                <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary">
-                  {link.icon}
-                </span>
-                <span className="text-sm font-medium">{link.label}</span>
-              </span>
-              <ChevronRight className="text-muted-foreground size-4 group-hover:translate-x-0.5" />
-            </Link>
-          ))}
-        </section>
-      ) : null}
 
       {/* أداء اليوم */}
       <section className="grid gap-4">

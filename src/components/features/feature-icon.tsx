@@ -7,6 +7,7 @@ import {
   Package,
   Receipt,
   Sparkles,
+  Store,
   Truck,
   Users,
   type LucideIcon,
@@ -15,6 +16,7 @@ import {
 import type { FeatureKey } from "@/lib/features";
 
 export const FEATURE_ICONS: Record<FeatureKey, LucideIcon> = {
+  online_store: Store,
   pickup_scheduling: CalendarClock,
   low_stock_alerts: Boxes,
   delivery: Truck,

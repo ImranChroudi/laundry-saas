@@ -14,6 +14,7 @@ import {
   Phone,
   MessageCircle,
   Smartphone,
+  Globe,
   CalendarDays,
   Truck,
   ShoppingBag,
@@ -26,6 +27,7 @@ import {
   ShoppingBasket,
   Settings2,
   Clock,
+  SlidersHorizontal,
 } from "lucide-react";
 import {
   useState,
@@ -41,6 +43,7 @@ import { Input } from "@/components/ui/input";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { EmptyState } from "@/components/ui/empty-state";
+import { BranchPageHeader } from "@/components/branch/page-header";
 import { Separator } from "@/components/ui/separator";
 import {
   Dialog,
@@ -87,6 +90,13 @@ const STATUS_VARIANTS: Record<string, "success" | "info" | "warning" | "destruct
   ready: "info",
   completed: "success",
   cancelled: "destructive",
+};
+
+const STATUS_STRIPES: Record<string, string> = {
+  pending: "bg-warning",
+  ready: "bg-info",
+  completed: "bg-success",
+  cancelled: "bg-destructive",
 };
 
 function orderIsFinished(status: string) {
@@ -166,16 +176,24 @@ export function OrdersList({
   const updateFilter = <K extends keyof OrdersFilters>(
     key: K,
     value: OrdersFilters[K]
-  ) => setFilters((f) => ({ ...f, [key]: value }));
+  ) => {
+    setFilters((f) => ({ ...f, [key]: value }));
+    // Every filter change restarts from the first page.
+    setCurrentPage(1);
+  };
 
-  const hasActiveFilters = Object.entries(filters).some(
+  const activeFilterCount = Object.entries(filters).filter(
     ([key, v]) => key !== "page" && v !== undefined && v !== "" && v !== false
-  );
-  const resetFilters = () => setFilters({});
+  ).length;
+  const hasActiveFilters = activeFilterCount > 0;
+  const resetFilters = () => {
+    setFilters({});
+    setCurrentPage(1);
+  };
+  const [showFilters, setShowFilters] = useState(false);
 
   const requestId = useRef(0);
   const isFirstRun = useRef(true);
-  const lastFilters = useRef(debouncedFilters);
 
   const load = useCallback(async (f: OrdersFilters, page: number) => {
     const id = ++requestId.current;
@@ -195,14 +213,6 @@ export function OrdersList({
     if (isFirstRun.current) {
       isFirstRun.current = false;
       return; // initial data comes from the server
-    }
-    // Filters changed -> go back to page 1 (the page change triggers the fetch)
-    if (lastFilters.current !== debouncedFilters) {
-      lastFilters.current = debouncedFilters;
-      if (currentPage !== 1) {
-        setCurrentPage(1);
-        return;
-      }
     }
     void load(debouncedFilters, currentPage);
   }, [debouncedFilters, currentPage, load]);
@@ -364,41 +374,42 @@ export function OrdersList({
 
   return (
     <div className="grid gap-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="font-heading text-2xl font-bold">{o.title}</h1>
-          <p className="text-muted-foreground text-sm">{o.description}</p>
-        </div>
-        <div className="flex items-center gap-2">
-          <Button
-            variant="outline"
-            size="sm"
-            className="text-muted-foreground"
-            onClick={() => void reload()}
-            disabled={loading}
-            title={o.refresh}
-          >
-            {loading ? <Loader2 className="animate-spin" /> : <RefreshCw />}
-            <span className="hidden sm:inline">{o.refresh}</span>
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            className="text-muted-foreground"
-            onClick={() => setPrefOpen(true)}
-            title={o.notifyPrefTitle}
-          >
-            <Settings2 />
-            <span className="hidden sm:inline">{o.notifyPrefTitle}</span>
-          </Button>
-          <Link href="/branch/orders/new" onClick={handleAddOrderClick}>
-            <Button size="lg">
-              <Plus />
-              {o.add}
+      <BranchPageHeader
+        icon={ShoppingBag}
+        title={o.title}
+        description={o.description}
+        actions={
+          <>
+            <Button
+              variant="outline"
+              size="sm"
+              className="text-muted-foreground"
+              onClick={() => void reload()}
+              disabled={loading}
+              title={o.refresh}
+            >
+              {loading ? <Loader2 className="animate-spin" /> : <RefreshCw />}
+              <span className="hidden sm:inline">{o.refresh}</span>
             </Button>
-          </Link>
-        </div>
-      </div>
+            <Button
+              variant="outline"
+              size="sm"
+              className="text-muted-foreground"
+              onClick={() => setPrefOpen(true)}
+              title={o.notifyPrefTitle}
+            >
+              <Settings2 />
+              <span className="hidden sm:inline">{o.notifyPrefTitle}</span>
+            </Button>
+            <Link href="/branch/orders/new" onClick={handleAddOrderClick}>
+              <Button size="lg">
+                <Plus />
+                {o.add}
+              </Button>
+            </Link>
+          </>
+        }
+      />
 
       {data.total === 0 && !hasActiveFilters && !loading ? (
         <Card>
@@ -419,103 +430,152 @@ export function OrdersList({
       ) : (
         <Card>
           <CardContent className="space-y-4">
-            <div className="grid gap-3 rounded-xl border bg-muted/30 p-3">
-              <div className="flex flex-wrap items-center gap-2">
+            <div className="grid gap-3">
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
                 {/* One input: customer name, phone or customer number */}
-                <div className="relative min-w-40 flex-1">
+                <div className="relative flex-1">
                   <Search className="text-muted-foreground absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2" />
                   <Input
                     placeholder={o.searchPlaceholder}
                     value={filters.search ?? ""}
                     onChange={(e) => updateFilter("search", e.target.value)}
-                    className="h-9 bg-background/40 ps-9"
-                  />
-                </div>
-                <Input
-                  type="number"
-                  inputMode="numeric"
-                  placeholder={o.orderNumberFilter}
-                  value={filters.orderNumber ?? ""}
-                  onChange={(e) => updateFilter("orderNumber", e.target.value)}
-                  className="h-9 w-full sm:w-40"
-                />
-                <Input
-                  placeholder={o.basketFilter}
-                  value={filters.basket ?? ""}
-                  onChange={(e) => updateFilter("basket", e.target.value)}
-                  className="h-9 w-full sm:w-40"
-                />
-                <Input
-                  placeholder={o.serialFilter}
-                  value={filters.serial ?? ""}
-                  onChange={(e) => updateFilter("serial", e.target.value)}
-                  className="h-9 w-full sm:w-40"
-                />
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <div className="flex items-center gap-2">
-                  <label className="text-muted-foreground text-xs">{o.dateFrom}</label>
-                  <Input
-                    type="date"
-                    value={filters.dateFrom ?? ""}
-                    onChange={(e) => updateFilter("dateFrom", e.target.value)}
-                    className="h-9 w-40"
+                    className="bg-background/40 h-10 ps-9"
                   />
                 </div>
                 <div className="flex items-center gap-2">
-                  <label className="text-muted-foreground text-xs">{o.dateTo}</label>
-                  <Input
-                    type="date"
-                    value={filters.dateTo ?? ""}
-                    onChange={(e) => updateFilter("dateTo", e.target.value)}
-                    className="h-9 w-40"
-                  />
-                </div>
-                <Button
-                  variant={filters.oldOnly ? "default" : "outline"}
-                  size="sm"
-                  className="h-9"
-                  onClick={() => updateFilter("oldOnly", !filters.oldOnly)}
-                >
-                  <ListFilter />
-                  {o.oldFilter}
-                </Button>
-                {deliveryEnabled ? (
                   <Button
-                    variant={filters.deliveryOnly ? "default" : "outline"}
-                    size="sm"
-                    className="h-9"
-                    onClick={() =>
-                      updateFilter("deliveryOnly", !filters.deliveryOnly)
+                    variant={
+                      showFilters || hasActiveFilters ? "default" : "outline"
                     }
+                    className="h-10 flex-1 sm:flex-none"
+                    onClick={() => setShowFilters((value) => !value)}
+                    aria-expanded={showFilters}
                   >
-                    <Truck />
-                    {o.deliveryOnlyFilter}
+                    <SlidersHorizontal />
+                    {showFilters ? o.hideFilters : o.showFilters}
+                    {activeFilterCount > 0 ? (
+                      <Badge variant="secondary" className="ms-1">
+                        {activeFilterCount}
+                      </Badge>
+                    ) : null}
                   </Button>
-                ) : null}
-                {lateEnabled ? (
-                  <Button
-                    variant={filters.lateOnly ? "default" : "outline"}
-                    size="sm"
-                    className="h-9"
-                    onClick={() => updateFilter("lateOnly", !filters.lateOnly)}
-                  >
-                    <Clock />
-                    {o.lateFilter}
-                  </Button>
-                ) : null}
-                {hasActiveFilters ? (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="h-9 text-destructive hover:text-destructive"
-                    onClick={resetFilters}
-                  >
-                    <FilterX />
-                    {o.resetFilters}
-                  </Button>
-                ) : null}
+                  {hasActiveFilters ? (
+                    <Button
+                      variant="ghost"
+                      className="text-destructive hover:text-destructive h-10"
+                      onClick={resetFilters}
+                    >
+                      <FilterX />
+                      <span className="hidden sm:inline">{o.resetFilters}</span>
+                    </Button>
+                  ) : null}
+                </div>
               </div>
+
+              {showFilters ? (
+                <div className="bg-muted/30 grid gap-3 rounded-xl border p-3">
+                  <p className="text-muted-foreground text-xs">
+                    {o.filtersHint}
+                  </p>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Input
+                      type="number"
+                      inputMode="numeric"
+                      placeholder={o.orderNumberFilter}
+                      value={filters.orderNumber ?? ""}
+                      onChange={(e) =>
+                        updateFilter("orderNumber", e.target.value)
+                      }
+                      className="h-9 w-full sm:w-40"
+                    />
+                    <Input
+                      placeholder={o.basketFilter}
+                      value={filters.basket ?? ""}
+                      onChange={(e) => updateFilter("basket", e.target.value)}
+                      className="h-9 w-full sm:w-40"
+                    />
+                    <Input
+                      placeholder={o.serialFilter}
+                      value={filters.serial ?? ""}
+                      onChange={(e) => updateFilter("serial", e.target.value)}
+                      className="h-9 w-full sm:w-40"
+                    />
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="flex items-center gap-2">
+                      <label className="text-muted-foreground text-xs">
+                        {o.dateFrom}
+                      </label>
+                      <Input
+                        type="date"
+                        value={filters.dateFrom ?? ""}
+                        onChange={(e) =>
+                          updateFilter("dateFrom", e.target.value)
+                        }
+                        className="h-9 w-40"
+                      />
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <label className="text-muted-foreground text-xs">
+                        {o.dateTo}
+                      </label>
+                      <Input
+                        type="date"
+                        value={filters.dateTo ?? ""}
+                        onChange={(e) => updateFilter("dateTo", e.target.value)}
+                        className="h-9 w-40"
+                      />
+                    </div>
+                    <Button
+                      variant={filters.oldOnly ? "default" : "outline"}
+                      size="sm"
+                      className="h-9"
+                      onClick={() => updateFilter("oldOnly", !filters.oldOnly)}
+                    >
+                      <ListFilter />
+                      {o.oldFilter}
+                    </Button>
+                    {deliveryEnabled ? (
+                      <Button
+                        variant={filters.deliveryOnly ? "default" : "outline"}
+                        size="sm"
+                        className="h-9"
+                        onClick={() =>
+                          updateFilter("deliveryOnly", !filters.deliveryOnly)
+                        }
+                      >
+                        <Truck />
+                        {o.deliveryOnlyFilter}
+                      </Button>
+                    ) : null}
+                    {lateEnabled ? (
+                      <Button
+                        variant={filters.lateOnly ? "default" : "outline"}
+                        size="sm"
+                        className="h-9"
+                        onClick={() =>
+                          updateFilter("lateOnly", !filters.lateOnly)
+                        }
+                      >
+                        <Clock />
+                        {o.lateFilter}
+                      </Button>
+                    ) : null}
+                  </div>
+                </div>
+              ) : null}
+            </div>
+
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-muted-foreground text-sm">
+                {o.resultsCount.replace("{count}", String(data.total))}
+              </p>
+              {loading ? (
+                <span className="text-muted-foreground flex items-center gap-1.5 text-xs">
+                  <Loader2 className="size-3.5 animate-spin" />
+                </span>
+              ) : null}
             </div>
 
             {data.orders.length === 0 && !loading ? (
@@ -549,10 +609,18 @@ export function OrdersList({
                       onKeyDown={(e) => {
                         if (e.key === "Enter") setDetailOrder(order);
                       }}
-                      className={`animate-fade-in-up flex cursor-pointer flex-col gap-3 rounded-xl border bg-card p-4 transition-all hover:shadow-card-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none ${
-                        old ? "border-destructive/40" : ""
-                      }`}
+                      className={cn(
+                        "animate-fade-in-up shadow-card hover:shadow-card-hover group relative flex cursor-pointer flex-col gap-3 overflow-hidden rounded-xl border bg-card p-4 transition-all focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+                        old ? "border-destructive/40" : "hover:border-primary/25"
+                      )}
                     >
+                      <span
+                        aria-hidden
+                        className={cn(
+                          "absolute inset-y-0 start-0 w-1",
+                          STATUS_STRIPES[order.status] ?? "bg-border"
+                        )}
+                      />
                       {/* HEADER: order number + customer */}
                       <div className="flex flex-wrap items-start justify-between gap-2">
                         <div className="grid min-w-0">
@@ -587,6 +655,12 @@ export function OrdersList({
                         </div>
                         <div className="flex flex-wrap items-center justify-end gap-1.5">
                           <Badge variant={statusVariant}>{statusLabel}</Badge>
+                          {order.source === "online" ? (
+                            <Badge variant="info" className="gap-1">
+                              <Globe className="size-3" />
+                              {o.onlineOrder}
+                            </Badge>
+                          ) : null}
                           <Badge variant={order.paid ? "success" : "secondary"}>
                             {order.paid ? o.paid : o.unpaid}
                           </Badge>
@@ -1208,6 +1282,12 @@ function OrderDetailContent({
         <DialogTitle className="flex flex-wrap items-center gap-2 text-lg">
           <span className="font-mono">#{order.order_number}</span>
           <Badge variant={statusVariant}>{statusLabel}</Badge>
+          {order.source === "online" ? (
+            <Badge variant="info" className="gap-1">
+              <Globe className="size-3" />
+              {o.onlineOrder}
+            </Badge>
+          ) : null}
           <Badge variant={order.paid ? "success" : "secondary"}>
             {order.paid ? o.paid : o.unpaid}
           </Badge>
@@ -1273,6 +1353,16 @@ function OrderDetailContent({
       ) : (
         <p className="text-muted-foreground text-sm">{o.noPhone}</p>
       )}
+
+      {order.customer_note ? (
+        <div className="border-info/40 bg-info/10 grid gap-1 rounded-xl border p-3">
+          <p className="text-info flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide">
+            <MessageCircle className="size-3.5" />
+            {o.customerNote}
+          </p>
+          <p className="text-sm whitespace-pre-line">{order.customer_note}</p>
+        </div>
+      ) : null}
 
       {old ? (
         <div className="grid gap-1.5 rounded-xl border border-destructive/50 bg-destructive/10 p-3">

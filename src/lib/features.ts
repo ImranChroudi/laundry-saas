@@ -2,8 +2,9 @@
  * Feature catalogue.
  *
  * Every gated capability of the app has a stable key. Plans bundle keys
- * (`plans.features`) and organizations can switch individual keys on/off
- * (`organization_features`). Keep this list client-safe: no server imports.
+ * (`plans.features`) and organizations inherit them (`organization_features`
+ * is reserved for super-admin overrides). Keep this list client-safe: no
+ * server imports.
  *
  * When adding a feature:
  *   1. add the key here,
@@ -13,6 +14,7 @@
  */
 
 export const FEATURE_KEYS = [
+  "online_store",
   "pickup_scheduling",
   "low_stock_alerts",
   "delivery",

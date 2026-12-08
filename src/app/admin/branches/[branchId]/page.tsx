@@ -6,6 +6,7 @@ import type { BranchSectionErrors } from "./branch-detail-board";
 import type { AttendanceRow, RecentOrderRow, CounterRow } from "./types";
 
 import { requireOperational, canAccessBranch } from "@/lib/auth/guard";
+import { canOperate } from "@/lib/auth/roles";
 import { getEnabledFeatures } from "@/lib/features-server";
 import { utcToday, utcYesterday } from "@/lib/dates";
 import { getDict } from "@/lib/i18n/get-dictionary";
@@ -45,7 +46,6 @@ export default async function BranchDetailPage({
     productsResult,
     productSalesResult,
     logsResult,
-    accessResult,
     attendanceResult,
     punchesResult,
     isSuperResult,
@@ -91,10 +91,6 @@ export default async function BranchDetailPage({
       .order("created_at", { ascending: false })
       .limit(100),
     supabase
-      .from("branch_user_access")
-      .select("user_id")
-      .eq("branch_id", branchId),
-    supabase
       .from("attendance")
       .select(
         "id, date, first_login, last_logout, employee:employees(name, matricule, is_active)"
@@ -121,7 +117,7 @@ export default async function BranchDetailPage({
       .limit(10),
     supabase
       .from("branch_order_counters")
-      .select("branch_id, branch:branches(name), current_order_number")
+      .select("branch_id, current_order_number")
       .eq("branch_id", branchId)
       .maybeSingle(),
   ]);
@@ -157,7 +153,7 @@ export default async function BranchDetailPage({
         branch_id: branchId,
         current_order_number: startNumber,
       })
-      .select("branch_id, branch:branches(name), current_order_number")
+      .select("branch_id, current_order_number")
       .maybeSingle();
     
     if (!createCounterError && newCounter) {
@@ -165,13 +161,23 @@ export default async function BranchDetailPage({
     }
   }
 
+  // Normalize the counter row for the board (branch name comes from the branch
+  // query above, so the panel never has to join branches itself).
+  const counterRow: CounterRow | null = counterData
+    ? {
+        branch_id: counterData.branch_id,
+        branch_name: branch.name,
+        is_active: branch.is_active,
+        current_order_number: Number(counterData.current_order_number),
+      }
+    : null;
+
   const errors: BranchSectionErrors = {
     employees: !!employeesResult.error,
     services: !!servicesResult.error,
     expenses: !!expensesResult.error,
     products: !!productsResult.error,
     cashLog: !!logsResult.error,
-    access: !!accessResult.error,
     attendance: !!attendanceResult.error,
     punches: !!punchesResult.error,
     orders: !!ordersResult.error,
@@ -185,7 +191,6 @@ export default async function BranchDetailPage({
     services: servicesResult,
     expenses: expensesResult,
     cashLog: logsResult,
-    access: accessResult,
     attendance: attendanceResult,
     punches: punchesResult,
     orders: ordersResult,
@@ -220,14 +225,14 @@ export default async function BranchDetailPage({
       todayAttendance={todayAttendance}
       yesterdayAttendance={yesterdayAttendance}
       punches={punchesResult.data ?? []}
-      counter={(counterData ?? null) as CounterRow | null}
+      counter={counterRow}
       cash={
         branch.cash_balance === undefined
           ? null
           : { branch_id: branch.id, balance: branch.cash_balance }
       }
       canAdjustCash={isSuperResult.data === true}
-      accountHasUser={(accessResult.data?.length ?? 0) > 0}
+      canManageCounter={canOperate(session.profile.role)}
       errors={errors}
     />
   );

@@ -1,30 +1,30 @@
 "use client";
 
 import {
-  ArrowUpLeft,
-  ChevronLeft,
-  LogOut,
+  ArrowUpRight,
+  CheckCircle2,
   Mail,
+  Package,
   PlusCircle,
   ShoppingBag,
   Store,
-  User,
   UserCheck,
   UserRoundPlus,
   Users,
   Wallet,
+  type LucideIcon,
 } from "lucide-react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
 
 import { checkInAction, checkOutAction } from "@/actions/attendance";
 import { createProductSaleAction } from "@/actions/orders";
-import { useRouter } from "next/navigation";
 import { useSignOut } from "@/components/auth/use-sign-out";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import {
   AlertDialog,
@@ -36,7 +36,6 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { cn } from "cn";
 import {
   Dialog,
   DialogContent,
@@ -45,6 +44,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { cn } from "cn";
 import { formatMoney } from "@/lib/format";
 import type { Dict } from "@/lib/i18n/dictionaries";
 import { parseMatricule } from "@/lib/validators/branch-account";
@@ -84,6 +84,50 @@ function storageKey(branchId: string | null) {
   return branchId ? `bl_checkin_${branchId}` : null;
 }
 
+function QuickAction({
+  href,
+  icon: Icon,
+  title,
+  hint,
+  primary = false,
+}: {
+  href: string;
+  icon: LucideIcon;
+  title: string;
+  hint: string;
+  primary?: boolean;
+}) {
+  return (
+    <Link
+      href={href}
+      className={cn(
+        "group shadow-card hover:shadow-card-hover flex items-start gap-3 rounded-2xl border p-4 transition-all hover:-translate-y-0.5",
+        primary
+          ? "border-primary/30 bg-primary/5 hover:border-primary/50"
+          : "bg-card hover:border-primary/30"
+      )}
+    >
+      <span
+        className={cn(
+          "grid size-10 shrink-0 place-items-center rounded-xl",
+          primary
+            ? "bg-primary text-primary-foreground shadow-primary/20 shadow-sm"
+            : "bg-muted text-primary"
+        )}
+      >
+        <Icon className="size-5" />
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-sm font-semibold">{title}</span>
+        <span className="text-muted-foreground mt-0.5 block text-xs leading-snug">
+          {hint}
+        </span>
+      </span>
+      <ArrowUpRight className="text-muted-foreground group-hover:text-primary mt-0.5 size-4 shrink-0 transition-colors" />
+    </Link>
+  );
+}
+
 export function BranchHome({
   dict,
   userName,
@@ -104,6 +148,7 @@ export function BranchHome({
   features?: string[];
 }) {
   const productsEnabled = features.includes("products");
+  const customersEnabled = features.includes("customers");
   const router = useRouter();
   const signOut = useSignOut(dict.common.signOutError);
   const [matricule, setMatricule] = useState("");
@@ -222,161 +267,179 @@ export function BranchHome({
   const [selling, setSelling] = useState(false);
 
   return (
-    <div className="grid gap-5">
+    <div className="grid gap-6">
       {branch ? (
-        <div
-          className={
-            productsEnabled ? "grid gap-6 md:grid-cols-2" : "grid gap-6"
-          }
-        >
-          {/* Products side (fast access) */}
-          {productsEnabled ? (
-            <section className="space-y-3 max-h-[70vh] overflow-y-scroll">
-            <h2 className="text-lg font-semibold">المنتجات (وصول سريع)</h2>
-            <div className="grid gap-3 sm:grid-cols-2">
-              {products.map((p) => (
-                <Card
-                  key={p.id}
-                  className="transition-shadow hover:shadow-card-hover"
-                >
-                  <CardContent className="p-0 items-center gap-3">
-                    {p.photo_url ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img
-                        src={p.photo_url}
-                        alt={p.name}
-                        className="min-w-full min-h-[200px] max-h-[200px] rounded object-cover"
-                      />
-                    ) : (
-                      <div className="grid min-w-full min-h-[200px] max-h-[200px] place-items-center rounded bg-muted text-xs">
-                        —
-                      </div>
-                    )}
-                    <div className="flex-1">
-                      <p className="font-medium">{p.name}</p>
-                      <p className="text-sm text-muted-foreground" dir="ltr">
-                        {formatMoney(dict, p.price)} · المخزون: {p.quantity}
-                      </p>
-                    </div>
-                    <Button
-                      size="lg"
-                      className="w-full mt-3 py-3"
-                      disabled={p.quantity <= 0 || !currentlyActive}
-                      onClick={() => {
-                        setPendingProduct(p);
-                        setConfirmOpen(true);
-                      }}
+        <>
+          {/* ── Hero ───────────────────────────────────────────────────── */}
+          <section className="animate-fade-in-up shadow-lifted relative overflow-hidden rounded-3xl border border-white/10">
+            <div className="absolute inset-0 bg-[url('/background.png')] bg-cover bg-center" />
+            <div className="from-primary via-primary/90 to-primary/60 absolute inset-0 bg-gradient-to-l" />
+            <div className="pointer-events-none absolute -end-16 -top-16 size-52 rounded-full bg-white/10" />
+            <div className="pointer-events-none absolute -bottom-24 -start-12 size-64 rounded-full bg-white/10" />
+
+            <div className="relative p-5 text-white sm:p-6">
+              <div className="flex flex-wrap items-start justify-between gap-4">
+                <div className="flex min-w-0 items-center gap-3">
+                  <span className="grid size-12 shrink-0 place-items-center rounded-2xl bg-white/15 text-lg font-bold backdrop-blur">
+                    {(userName || userEmail || "؟").trim().slice(0, 2)}
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-sm text-white/70">{d.greeting}</p>
+                    <h1 className="font-heading truncate text-2xl font-bold">
+                      {userName || userEmail}
+                    </h1>
+                    <p
+                      dir="ltr"
+                      className="mt-0.5 flex items-center gap-1.5 text-start text-sm text-white/75"
                     >
-                      بيع
-                    </Button>
-                  </CardContent>
-                </Card>
-              ))}
-              {products.length === 0 ? (
-                <p className="text-sm text-muted-foreground">لا توجد منتجات</p>
-              ) : null}
-            </div>
-            </section>
-          ) : null}
-
-          {/* Actions side */}
-          <section className="space-y-4">
-            <header className="animate-fade-in-up relative overflow-hidden rounded-3xl bg-[url('/background.png')] bg-cover bg-center p-6 text-white shadow-lifted sm:p-8 before:absolute before:inset-0 before:bg-gradient-to-l before:from-primary/90 before:via-primary/60 before:to-transparent before:rounded-3xl">
-              <div className="pointer-events-none absolute -top-16 -end-16 size-52 rounded-full bg-white/10" />
-              <div className="pointer-events-none absolute -bottom-24 -start-12 size-64 rounded-full bg-white/10" />
-              <div className="pointer-events-none absolute top-1/3 start-1/3 size-2 rounded-full bg-white/40" />
-              <div className="pointer-events-none absolute bottom-10 end-1/4 size-1.5 rounded-full bg-white/40" />
-
-              <div className="relative flex items-start justify-between gap-3">
-                <div className="space-y-1">
-                  <p className="text-sm capitalize text-white/70">
-                    {d.greeting}
-                  </p>
-                  <h1 className="font-heading text-2xl font-bold">
-                    {userName}
-                  </h1>
-                  <p
-                    className="flex items-center gap-1.5 text-sm text-white/80"
-                    dir="ltr"
-                  >
-                    <Mail className="size-3.5" />
-                    {userEmail}
-                  </p>
+                      <Mail className="size-3.5 shrink-0" />
+                      <span className="truncate">{userEmail}</span>
+                    </p>
+                  </div>
                 </div>
 
-                <div className="flex items-center justify-center">
+                <div className="flex items-center gap-3">
+                  <span className="flex items-center gap-2 rounded-full bg-white/15 px-3 py-1.5 text-xs font-medium backdrop-blur">
+                    <span
+                      className={cn(
+                        "size-2 rounded-full",
+                        currentlyActive ? "bg-emerald-400" : "bg-white/50"
+                      )}
+                    />
+                    {currentlyActive
+                      ? currentlyActive.name
+                      : d.noActiveEmployee}
+                  </span>
                   <img
                     src="/logo.png"
                     alt="Logo"
-                    className="h-16 w-auto rounded-full"
+                    className="hidden size-12 rounded-2xl sm:block"
                   />
                 </div>
               </div>
 
-              <div className="relative mt-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-white/15 px-4 py-3 backdrop-blur">
-                <span className="flex items-center gap-2 text-sm text-white/90">
-                  <UserCheck className="size-4" />
-                  {d.activeEmployeeLabel}
-                </span>
-                <span className="flex items-center gap-1.5 text-sm font-semibold">
-                  <span
-                    className={cn(
-                      "size-2 rounded-full",
-                      currentlyActive ? "bg-emerald-400" : "bg-white/50",
-                    )}
-                  />
-                  {currentlyActive ? currentlyActive.name : d.noActiveEmployee}
-                </span>
-              </div>
-            </header>
-            <div className="grid grid-cols-2 gap-2">
-              <Card className="bg-gradient-to-br from-primary/5 to-transparent">
-                <CardHeader className="flex flex-row items-center gap-3 space-y-0 pb-3">
-                  <span className="grid size-10 place-items-center rounded-xl bg-primary/10 text-primary">
-                    <Wallet className="size-5" />
-                  </span>
-                  <CardTitle className="text-sm text-muted-foreground font-medium">
+              <div className="mt-5 grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                <div className="rounded-2xl bg-white/10 p-3 backdrop-blur">
+                  <p className="flex items-center gap-1.5 text-xs text-white/70">
+                    <Wallet className="size-3.5" />
                     {d.cashTitle}
-                  </CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <p className="text-2xl font-bold tabular-nums">
-                    {formatMoney(dict, branch?.cash_balance ?? 0)}
                   </p>
-                </CardContent>
-              </Card>
-
-              <Link href="/branch/orders/new" className="group h-full">
-                <Card className="border-primary/30 bg-primary/5 transition-all hover:shadow-card-hover group-hover:-translate-y-0.5">
-                  <CardHeader className="flex flex-row items-center gap-3 space-y-0 pb-3">
-                    <span className="grid size-10 place-items-center rounded-xl bg-primary text-primary-foreground shadow-sm shadow-primary/20">
-                      <PlusCircle className="size-5" />
+                  <p className="mt-1 text-xl font-bold tabular-nums">
+                    {formatMoney(dict, branch.cash_balance ?? 0)}
+                  </p>
+                </div>
+                <div className="rounded-2xl bg-white/10 p-3 backdrop-blur">
+                  <p className="flex items-center gap-1.5 text-xs text-white/70">
+                    <UserCheck className="size-3.5" />
+                    {d.presentToday}
+                  </p>
+                  <p className="mt-1 text-xl font-bold tabular-nums">
+                    {presentToday}
+                    <span className="text-sm font-normal text-white/60">
+                      {" / "}
+                      {employees.length}
                     </span>
-                    <CardTitle className="text-base">{d.newOrder}</CardTitle>
-                  </CardHeader>
-                  <CardContent className="flex items-center justify-between">
-                    <p className="text-muted-foreground text-sm">
-                      {d.newOrderDesc}
-                    </p>
-                    <ChevronLeft className="text-muted-foreground size-4 transition-transform group-hover:-translate-x-0.5" />
-                  </CardContent>
-                </Card>
-              </Link>
+                  </p>
+                </div>
+                <div className="rounded-2xl bg-white/10 p-3 backdrop-blur">
+                  <p className="flex items-center gap-1.5 text-xs text-white/70">
+                    <Store className="size-3.5" />
+                    {d.branchLabel}
+                  </p>
+                  <p className="mt-1 truncate text-base font-semibold">
+                    {branch.name}
+                  </p>
+                </div>
+              </div>
             </div>
-            <Card className="bg-gradient-to-br from-success/5 to-transparent">
-              <CardHeader className="flex flex-row items-center gap-3 space-y-0 pb-3">
-                <span className="grid size-10 place-items-center rounded-xl bg-success/10 text-success">
+          </section>
+
+          {/* ── Quick actions ──────────────────────────────────────────── */}
+          <section className="grid gap-3">
+            <div className="flex items-end justify-between gap-3">
+              <h2 className="font-heading text-lg font-semibold">
+                {d.quickActions}
+              </h2>
+              <p className="text-muted-foreground text-xs">{d.subtitle}</p>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <QuickAction
+                href="/branch/orders/new"
+                icon={PlusCircle}
+                title={d.newOrder}
+                hint={d.newOrderDesc}
+                primary
+              />
+              <QuickAction
+                href="/branch/orders"
+                icon={ShoppingBag}
+                title={d.viewOrders}
+                hint={d.navOrdersDesc}
+              />
+              {customersEnabled ? (
+                <QuickAction
+                  href="/branch/customers"
+                  icon={Users}
+                  title={d.navCustomers}
+                  hint={d.navCustomersDesc}
+                />
+              ) : null}
+              {productsEnabled ? (
+                <QuickAction
+                  href="/branch/products"
+                  icon={Package}
+                  title={d.navProducts}
+                  hint={d.productsQuickHint}
+                />
+              ) : null}
+            </div>
+          </section>
+
+          {/* ── Attendance + products ─────────────────────────────────── */}
+          <div
+            className={cn(
+              "grid gap-5",
+              productsEnabled && "lg:grid-cols-2 lg:items-start"
+            )}
+          >
+            <Card className="gap-0 overflow-hidden py-0">
+              <div className="from-success/10 flex items-center gap-3 border-b bg-gradient-to-br to-transparent p-4">
+                <span className="bg-success/10 text-success grid size-10 shrink-0 place-items-center rounded-xl">
                   {currentlyActive ? (
-                    <UserCheck className="size-5" />
+                    <CheckCircle2 className="size-5" />
                   ) : (
                     <UserRoundPlus className="size-5" />
                   )}
                 </span>
-                <CardTitle className="text-sm text-muted-foreground font-medium">
-                  {currentlyActive ? d.exitTitle : d.enterTitle}
-                </CardTitle>
-              </CardHeader>
-              <CardContent>
+                <div className="min-w-0">
+                  <p className="font-heading font-semibold">
+                    {currentlyActive ? d.exitTitle : d.enterTitle}
+                  </p>
+                  <p className="text-muted-foreground text-xs">
+                    {currentlyActive
+                      ? currentlyActive.name
+                      : d.activeEmployeeLabel}
+                  </p>
+                </div>
+                <Badge
+                  variant={currentlyActive ? "success" : "secondary"}
+                  className="ms-auto"
+                >
+                  {currentlyActive ? d.exit : d.enter}
+                </Badge>
+              </div>
+
+              <CardContent className="grid gap-3 p-4">
+                {currentlyActive ? (
+                  <div className="bg-success/5 border-success/20 flex items-center gap-2 rounded-xl border px-3 py-2 text-sm">
+                    <UserCheck className="text-success size-4 shrink-0" />
+                    <span className="font-medium">{currentlyActive.name}</span>
+                    <span className="text-muted-foreground text-xs">
+                      · {currentlyActive.matricule}
+                    </span>
+                  </div>
+                ) : null}
+
                 <form onSubmit={submitCheckin} className="grid gap-2.5">
                   <Input
                     value={matricule}
@@ -385,13 +448,15 @@ export function BranchHome({
                     inputMode="numeric"
                     maxLength={5}
                     dir="ltr"
-                    className="text-center tracking-widest"
+                    className="h-12 text-center text-lg tracking-[0.4em] tabular-nums"
                     autoComplete="off"
                   />
                   <Button
                     type="submit"
+                    size="lg"
                     disabled={pending}
                     variant={currentlyActive ? "outline" : "success"}
+                    className="h-11"
                   >
                     {pending ? (
                       <span className="size-4 animate-spin rounded-full border-2 border-current border-t-transparent" />
@@ -404,15 +469,100 @@ export function BranchHome({
                 </form>
               </CardContent>
             </Card>
-          </section>
-        </div>
+
+            {productsEnabled ? (
+              <section className="grid gap-3">
+                <div className="flex items-end justify-between gap-3">
+                  <div>
+                    <h2 className="font-heading text-lg font-semibold">
+                      {d.productsTitle}
+                    </h2>
+                    <p className="text-muted-foreground text-xs">
+                      {d.productsQuickHint}
+                    </p>
+                  </div>
+                  <Button asChild variant="ghost" size="sm">
+                    <Link href="/branch/products">
+                      {d.navProducts}
+                      <ArrowUpRight className="size-3.5" />
+                    </Link>
+                  </Button>
+                </div>
+
+                {products.length === 0 ? (
+                  <Card>
+                    <CardContent className="text-muted-foreground flex items-center justify-center gap-2 py-10 text-sm">
+                      <Package className="size-5" />
+                      {d.productsEmpty}
+                    </CardContent>
+                  </Card>
+                ) : (
+                  <div className="grid max-h-[28rem] gap-3 overflow-y-auto pe-1 sm:grid-cols-2">
+                    {products.map((p) => {
+                      const available = p.quantity > 0 && !!currentlyActive;
+                      return (
+                        <div
+                          key={p.id}
+                          className="shadow-card overflow-hidden rounded-2xl border bg-card"
+                        >
+                          {p.photo_url ? (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img
+                              src={p.photo_url}
+                              alt={p.name}
+                              className="h-32 w-full object-cover"
+                            />
+                          ) : (
+                            <div className="bg-muted text-muted-foreground grid h-32 w-full place-items-center">
+                              <Package className="size-6" />
+                            </div>
+                          )}
+                          <div className="grid gap-2 p-3">
+                            <div className="flex items-start justify-between gap-2">
+                              <p className="line-clamp-2 text-sm font-medium">
+                                {p.name}
+                              </p>
+                              <Badge
+                                variant={
+                                  p.quantity > 0 ? "secondary" : "destructive"
+                                }
+                                className="shrink-0"
+                              >
+                                {p.quantity > 0
+                                  ? `${d.stockLabel} ${p.quantity}`
+                                  : d.outOfStock}
+                              </Badge>
+                            </div>
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-sm font-bold tabular-nums">
+                                {formatMoney(dict, p.price)}
+                              </span>
+                              <Button
+                                size="sm"
+                                disabled={!available}
+                                onClick={() => {
+                                  setPendingProduct(p);
+                                  setConfirmOpen(true);
+                                }}
+                              >
+                                {d.sell}
+                              </Button>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </section>
+            ) : null}
+          </div>
+        </>
       ) : (
         <Card>
           <CardContent className="grid place-items-center gap-2 py-10 text-center">
             <Store className="text-muted-foreground size-8" />
-            <p className="text-muted-foreground text-sm">
-              {d.noBranchAssigned}
-            </p>
+            <p className="text-muted-foreground text-sm">{d.noBranchAssigned}</p>
             <Link href="/branch" className="text-sm underline">
               {d.backToHome}
             </Link>
@@ -431,10 +581,12 @@ export function BranchHome({
       >
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>تأكيد البيع</DialogTitle>
+            <DialogTitle>{d.confirmSaleTitle}</DialogTitle>
             <DialogDescription>
               {pendingProduct
-                ? `بيع ${pendingProduct.name} بسعر ${formatMoney(dict, pendingProduct.price)}؟`
+                ? d.confirmSaleDescription
+                    .replace("{name}", pendingProduct.name)
+                    .replace("{price}", formatMoney(dict, pendingProduct.price))
                 : ""}
             </DialogDescription>
           </DialogHeader>
@@ -447,7 +599,7 @@ export function BranchHome({
                 setPendingProduct(null);
               }}
             >
-              إلغاء
+              {d.cancel}
             </Button>
             <Button
               disabled={selling}
@@ -462,7 +614,7 @@ export function BranchHome({
                   toast.error(r.error);
                   return;
                 }
-                toast.success("تم البيع");
+                toast.success(d.soldSuccess);
                 setConfirmOpen(false);
                 setPendingProduct(null);
                 router.refresh();
@@ -471,7 +623,7 @@ export function BranchHome({
               {selling ? (
                 <span className="size-4 animate-spin rounded-full border-2 border-current border-t-transparent" />
               ) : null}
-              تأكيد
+              {d.confirm}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -481,9 +633,7 @@ export function BranchHome({
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>{d.logoutTitle}</AlertDialogTitle>
-            <AlertDialogDescription>
-              {d.logoutDescription}
-            </AlertDialogDescription>
+            <AlertDialogDescription>{d.logoutDescription}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel disabled={pending}>{d.cancel}</AlertDialogCancel>

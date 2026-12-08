@@ -1,10 +1,12 @@
 "use client";
 
-import { useState, useCallback, useMemo } from "react";
+import { useState, useMemo } from "react";
 import {
   Plus,
+  Minus,
   Trash2,
   X,
+  Check,
   CheckCircle,
   Truck,
   CreditCard,
@@ -14,6 +16,10 @@ import {
   Search,
   Smartphone,
   CalendarClock,
+  UserRound,
+  Sparkles,
+  ArrowRight,
+  RotateCcw,
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -23,24 +29,10 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
-import {
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
 import { Separator } from "@/components/ui/separator";
-import { ScrollArea } from "@/components/ui/scroll-area";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog,
@@ -148,7 +140,6 @@ export function AddOrderForm({
   const isEditMode = !!existingOrder;
   const o = dict.orders;
   const pickupEnabled = features.includes("pickup_scheduling");
-  const deliveryEnabled = features.includes("delivery");
 
   // Form state
   const initialCustomer = useMemo(
@@ -187,6 +178,12 @@ export function AddOrderForm({
   const [selectedCustomerNumber, setSelectedCustomerNumber] = useState<number | null>(
     () => initialCustomer?.customer_number ?? null
   );
+  // When the attached customer is detached with the X button, remember its id
+  // so saving still updates that same client. Fixing a phone typo must not
+  // silently create a duplicate customer.
+  const [detachedCustomerId, setDetachedCustomerId] = useState<string | null>(
+    null
+  );
   const [searchResults, setSearchResults] = useState<Customer[]>([]);
   const [showSearchResults, setShowSearchResults] = useState(false);
 
@@ -199,12 +196,13 @@ export function AddOrderForm({
   >(() => (existingOrder?.customer_id && initialCustomer?.customer_number ? "found" : "idle"));
 
   const [selectedServiceId, setSelectedServiceId] = useState<string | null>(null);
+  const [serviceSearch, setServiceSearch] = useState("");
   const [quantity, setQuantity] = useState(1);
   const [serialNumber, setSerialNumber] = useState<number | null>(null);
   const [basketNumbers, setBasketNumbers] = useState<string[]>([]);
   const [newBasketNumber, setNewBasketNumber] = useState("");
   const [basketError, setBasketError] = useState<string | null>(null);
-  const [checkingBasket, setCheckingBasket] = useState<string | null>(null);
+  const [checkingBasket] = useState<string | null>(null);
 
   const [orderItems, setOrderItems] = useState<OrderItem[]>(initialItems);
   const [itemsSerialCounters, setItemsSerialCounters] =
@@ -239,6 +237,12 @@ export function AddOrderForm({
     [services, selectedServiceId]
   );
 
+  const filteredServices = useMemo(() => {
+    const needle = serviceSearch.trim().toLowerCase();
+    if (!needle) return services;
+    return services.filter((s) => s.name.toLowerCase().includes(needle));
+  }, [services, serviceSearch]);
+
   // Calculate prices
   const servicesTotal = useMemo(
     () => orderItems.reduce((sum, item) => sum + item.unit_price * item.quantity, 0),
@@ -246,17 +250,8 @@ export function AddOrderForm({
   );
 
   const totalPrice = useMemo(
-    () => servicesTotal + (deliveryEnabled && delivery ? deliveryPrice : 0),
-    [servicesTotal, deliveryEnabled, delivery, deliveryPrice]
-  );
-
-  // Get next serial number for a service
-  const getNextSerial = useCallback(
-    (serviceId: string) => {
-      const current = itemsSerialCounters[serviceId] || 0;
-      return current + 1;
-    },
-    [itemsSerialCounters]
+    () => servicesTotal + (delivery ? deliveryPrice : 0),
+    [servicesTotal, delivery, deliveryPrice]
   );
 
   // Services without a serial number require at least one basket.
@@ -275,6 +270,9 @@ export function AddOrderForm({
   ) => {
     if (field === "name") setCustomerName(name);
     else setCustomerPhone(phone);
+    // Clearing both fields is a deliberate "start over": forget the detached
+    // client so the next save can create/select a different customer.
+    if (!name.trim() && !phone.trim()) setDetachedCustomerId(null);
     setSelectedCustomerId(null);
     setSelectedCustomerNumber(null);
     setCustomerLookup("idle");
@@ -304,6 +302,7 @@ export function AddOrderForm({
   const applyCustomer = (customer: Customer) => {
     setSelectedCustomerId(customer.id);
     setSelectedCustomerNumber(customer.customer_number ?? null);
+    setDetachedCustomerId(null);
     setCustomerName(customer.name);
     setCustomerPhone(customer.phone || "");
     setCustomerIdInput(
@@ -347,6 +346,24 @@ export function AddOrderForm({
 
   // Service selection
   const handleServiceSelect = (serviceId: string) => {
+    // Clicking the selected service again unchecks it and hides its details.
+    if (selectedServiceId === serviceId) {
+      setSelectedServiceId(null);
+      setQuantity(1);
+      setSerialNumber(null);
+      setBasketNumbers([]);
+      setNewBasketNumber("");
+      setBasketError(null);
+      setValidationErrors((prev) => {
+        const next = { ...prev };
+        delete next.service;
+        delete next.quantity;
+        delete next.baskets;
+        return next;
+      });
+      return;
+    }
+
     setSelectedServiceId(serviceId);
     const service = services.find((s) => s.id === serviceId);
     if (service) {
@@ -499,20 +516,29 @@ export function AddOrderForm({
 
     setSubmitting(true);
 
+    // Keep targeting the detached client (if any) so fixing a typo updates the
+    // existing customer instead of creating a duplicate record.
+    const hasCustomerDetails =
+      !!customerName.trim() || !!customerPhone.trim();
+    const effectiveCustomerId =
+      selectedCustomerId ?? (hasCustomerDetails ? detachedCustomerId : null);
+
     const payload = {
       branch_id: branchId,
-      customer_id: selectedCustomerId,
-      customer_number: selectedCustomerNumber,
-      customer_name: selectedCustomerId ? null : customerName.trim() || null,
-      customer_phone: selectedCustomerId ? null : customerPhone.trim() || null,
+      customer_id: effectiveCustomerId,
+      customer_number: selectedCustomerId ? selectedCustomerNumber : null,
+      // Always send the edited name/phone. When a customer is attached the
+      // server updates that customer record; without this, edits to an
+      // existing client were silently thrown away.
+      customer_name: customerName.trim() || null,
+      customer_phone: customerPhone.trim() || null,
       employee_id: employeeId,
       status: "pending" as const,
       paid,
       payment_method: paymentMethod,
-      delivery: deliveryEnabled ? delivery : false,
-      delivery_price: deliveryEnabled && delivery ? deliveryPrice : 0,
-      delivery_address:
-        deliveryEnabled && delivery ? deliveryAddress : null,
+      delivery: delivery,
+      delivery_price: delivery ? deliveryPrice : 0,
+      delivery_address: delivery ? deliveryAddress : null,
       pickup_at:
         pickupEnabled && pickupAt ? new Date(pickupAt).toISOString() : null,
       items: orderItems.map((item) => ({
@@ -565,11 +591,13 @@ export function AddOrderForm({
     setCustomerPhone("");
     setSelectedCustomerId(null);
     setSelectedCustomerNumber(null);
+    setDetachedCustomerId(null);
     setCustomerIdInput("");
     setCustomerLookup("idle");
     setSearchResults([]);
     setShowSearchResults(false);
     setSelectedServiceId(null);
+    setServiceSearch("");
     setQuantity(1);
     setSerialNumber(null);
     setBasketNumbers([]);
@@ -668,681 +696,893 @@ export function AddOrderForm({
   return (
     <div className="grid gap-6">
       {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="font-heading text-2xl font-bold">
-            {isEditMode ? o.editOrder : o.newOrder}
-          </h1>
-          <p className="text-muted-foreground text-sm">
-            {isEditMode
-              ? `${o.orderNumber} #${existingOrder?.order_number}`
-              : o.description}
-          </p>
-        </div>
-        <div className="flex gap-2">
-          <Button variant="outline" onClick={handleReset}>
-            {o.resetForm}
+      <header className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex items-center gap-3">
+          <Button
+            asChild
+            variant="outline"
+            size="icon-lg"
+            aria-label={dict.common.back}
+          >
+            <Link href="/branch/orders">
+              <ArrowRight className="size-4" />
+            </Link>
           </Button>
-          <Link href="/branch/orders">
-            <Button variant="outline">{dict.common.back}</Button>
-          </Link>
+          <div className="min-w-0">
+            <h1 className="font-heading text-xl font-bold tracking-tight sm:text-2xl">
+              {isEditMode ? o.editOrder : o.newOrder}
+            </h1>
+            <p className="text-muted-foreground mt-0.5 text-sm">
+              {isEditMode
+                ? `${o.orderNumber} #${existingOrder?.order_number}`
+                : o.description}
+            </p>
+          </div>
         </div>
-      </div>
+        <Button
+          type="button"
+          variant="ghost"
+          onClick={handleReset}
+          disabled={submitting}
+        >
+          <RotateCcw className="size-4" />
+          {o.resetForm}
+        </Button>
+      </header>
 
-      <form onSubmit={(e) => { e.preventDefault(); handleSubmit(); }} className="grid gap-6">
-        {/* Customer Selection */}
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2.5">
-              <span className="grid size-8 place-items-center rounded-lg bg-primary/10 text-primary">
-                <ReceiptText className="size-4" />
-              </span>
-              {o.customerSelection}
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="grid gap-4">
-            {/* Returning customer: look up by Customer ID (number) */}
-            <div className="grid gap-1.5">
-              <Label htmlFor="customer-id">{o.customerId}</Label>
-              <div className="flex gap-2">
-                <Input
-                  id="customer-id"
-                  value={customerIdInput}
-                  onChange={(e) => {
-                    const v = e.target.value.replace(/\D/g, "").slice(0, 9);
-                    setCustomerIdInput(v);
-                    setCustomerLookup("idle");
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") {
-                      e.preventDefault();
-                      handleLookupCustomer();
-                    }
-                  }}
-                  placeholder={o.customerIdPlaceholder}
-                  autoComplete="off"
-                  dir="ltr"
-                  className="font-mono text-start tabular-nums"
-                  disabled={!!selectedCustomerId}
-                />
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={handleLookupCustomer}
-                  disabled={
-                    !!selectedCustomerId ||
-                    customerLookup === "checking" ||
-                    customerIdInput.trim().length === 0
-                  }
-                >
-                  {customerLookup === "checking" ? (
-                    <Loader2 className="animate-spin" />
-                  ) : (
-                    <Search />
-                  )}
-                  {o.searchCustomer}
-                </Button>
-              </div>
-              {customerIdInput && (
-                <p className="text-muted-foreground text-xs">
-                  {o.customerNumberHint.replace(
-                    "{number}",
-                    customerIdInput.padStart(5, "0")
-                  )}
-                </p>
-              )}
-              {customerLookup === "checking" && (
-                <p className="text-muted-foreground flex items-center gap-1.5 text-xs">
-                  <Loader2 className="size-3.5 animate-spin" />
-                  {o.customerLookupSearching}
-                </p>
-              )}
-              {customerLookup === "found" && selectedCustomerId && (
-                <p className="text-success flex items-center gap-1.5 text-xs font-medium">
-                  <CheckCircle className="size-3.5" />
-                  {o.customerFound}
-                  {selectedCustomerNumber != null ? (
-                    <span dir="ltr" className="font-mono tabular-nums">
-                      #{formatCustomerNumber(selectedCustomerNumber)}
-                    </span>
-                  ) : null}
-                </p>
-              )}
-              {customerLookup === "notfound" && (
-                <div className="rounded-xl border border-destructive/30 bg-destructive/5 p-3 text-sm">
-                  <p className="text-destructive flex items-center gap-1.5 font-medium">
-                    <X className="size-3.5" />
-                    {o.customerNotFound}
-                  </p>
-                  <p className="text-muted-foreground mt-1 text-xs">
-                    {o.customerNotFoundCreateHint}
-                  </p>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    className="mt-2"
-                    onClick={() => {
-                      setCustomerIdInput("");
-                      setCustomerLookup("idle");
-                      document.getElementById("customer-name")?.focus();
-                    }}
-                  >
-                    <Plus className="size-3.5" />
-                    {o.customerCreateNew}
-                  </Button>
-                </div>
-              )}
-            </div>
-
-            <div className="flex items-center gap-3">
-              <Separator className="flex-1" />
-              <span className="text-muted-foreground shrink-0 text-xs">
-                {o.searchByNameOrPhone}
-              </span>
-              <Separator className="flex-1" />
-            </div>
-
-            {/* Customer Name + Phone (auto-match existing or create new) */}
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div>
-                <Label htmlFor="customer-name">{o.customerName}</Label>
-                <Input
-                  id="customer-name"
-                  value={customerName}
-                  onChange={(e) => handleCustomerSearch("name", e.target.value, customerPhone)}
-                  placeholder={o.customerNamePlaceholder}
-                  disabled={!!selectedCustomerId}
-                  autoComplete="off"
-                />
-                {validationErrors.customerName && (
-                  <p className="text-destructive text-sm">{validationErrors.customerName}</p>
-                )}
-              </div>
-              <div>
-                <Label htmlFor="customer-phone">{o.customerPhone}</Label>
-                <Input
-                  id="customer-phone"
-                  value={customerPhone}
-                  onChange={(e) => {
-                    // Only allow digits and + sign
-                    let value = e.target.value.replace(/[^\d+]/g, '');
-                    // Only allow + at the start
-                    if (value.indexOf('+') > 0) {
-                      value = value.replace(/\+/g, '');
-                    }
-                    handleCustomerSearch("phone", customerName, value);
-                    setCustomerPhone(value);
-                    // Real-time validation
-                    if (value.trim() && !isValidPhone(value.trim())) {
-                      setValidationErrors((prev) => ({
-                        ...prev,
-                        customerPhone: o.validation.customerPhoneInvalid,
-                      }));
-                    } else {
-                      setValidationErrors((prev) => {
-                        const next = { ...prev };
-                        if (next.customerPhone === o.validation.customerPhoneInvalid) {
-                          delete next.customerPhone;
-                        }
-                        return next;
-                      });
-                    }
-                  }}
-                  placeholder={o.customerPhonePlaceholder}
-                  disabled={!!selectedCustomerId}
-                  dir="ltr"
-                  className="text-start"
-                />
-                {validationErrors.customerPhone && (
-                  <p className="text-destructive text-sm">{validationErrors.customerPhone}</p>
-                )}
-              </div>
-            </div>
-
-            {/* Live suggestions while typing */}
-            {showSearchResults && searchResults.length > 0 && (
-              <div className="shadow-card z-10 -mt-1 rounded-xl border bg-popover">
-                {searchResults.map((cust) => (
-                  <button
-                    key={cust.id}
-                    type="button"
-                    className="flex w-full cursor-pointer flex-col items-start gap-0.5 border-b px-3 py-2 text-start transition-colors last:border-b-0 hover:bg-accent"
-                    onClick={() => selectCustomer(cust)}
-                  >
-                    <span className="text-sm font-medium">{cust.name}</span>
-                    {cust.phone && (
-                      <span className="text-muted-foreground text-xs" dir="ltr">
-                        {cust.phone}
-                      </span>
-                    )}
-                  </button>
-                ))}
-              </div>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          handleSubmit();
+        }}
+        className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_23rem] lg:items-start xl:grid-cols-[minmax(0,1fr)_25rem]"
+      >
+        <div className="grid gap-5">
+          {/* Customer + pickup */}
+          <div
+            className={cn(
+              "grid gap-4",
+              pickupEnabled && "lg:grid-cols-[minmax(0,1fr)_16rem] xl:grid-cols-[minmax(0,1fr)_18rem]"
             )}
+          >
+            <Card className="gap-0 overflow-hidden py-0">
+              <div className="bg-primary/5 flex items-center gap-3 border-b p-4">
+                <span className="bg-primary/10 text-primary grid size-10 shrink-0 place-items-center rounded-xl">
+                  <UserRound className="size-5" />
+                </span>
+                <div className="min-w-0">
+                  <p className="font-heading font-semibold">
+                    {o.customerSelection}
+                  </p>
+                  <p className="text-muted-foreground text-xs">
+                    {o.searchByNameOrPhone}
+                  </p>
+                </div>
+                {selectedCustomerId ? (
+                  <Badge variant="success" className="ms-auto shrink-0">
+                    <Check className="size-3" />
+                    {o.customerFound}
+                  </Badge>
+                ) : null}
+              </div>
 
-            {showSearchResults &&
-              searchResults.length === 0 &&
-              (customerName.trim() || customerPhone.trim()) ? (
-              <p className="text-muted-foreground flex items-center gap-1.5 text-xs">
-                <Plus className="size-3.5" />
-                {o.autoCreateHint}
-              </p>
-            ) : null}
-
-            {/* Selected Customer Display */}
-            {selectedCustomerId && (
-              <div className="animate-scale-in flex items-center justify-between gap-3 rounded-xl border border-success/30 bg-success/5 p-3">
-                <div className="flex items-center gap-3">
-                  <span className="grid size-9 place-items-center rounded-full bg-success/15 text-sm font-bold text-success">
-                    {(customerName.trim()[0] || "؟").toUpperCase()}
-                  </span>
-                  <div>
-                    <p className="flex flex-wrap items-center gap-1.5 font-medium">
-                      {customerName}
-                      {selectedCustomerNumber != null ? (
-                        <span
-                          dir="ltr"
-                          className="text-muted-foreground font-mono text-xs tabular-nums"
-                        >
-                          #{formatCustomerNumber(selectedCustomerNumber)}
-                        </span>
-                      ) : null}
-                    </p>
-                    {customerPhone && (
-                      <p className="text-muted-foreground text-sm" dir="ltr">
-                        {customerPhone}
+              <CardContent className="grid gap-4 p-4">
+                {/* Customer name + phone */}
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <div className="grid gap-1.5">
+                    <Label htmlFor="customer-name">{o.customerName}</Label>
+                    <Input
+                      id="customer-name"
+                      value={customerName}
+                      onChange={(e) =>
+                        handleCustomerSearch(
+                          "name",
+                          e.target.value,
+                          customerPhone
+                        )
+                      }
+                      placeholder={o.customerNamePlaceholder}
+                      disabled={!!selectedCustomerId}
+                      autoComplete="off"
+                      className="h-10"
+                    />
+                    {validationErrors.customerName && (
+                      <p className="text-destructive text-sm">
+                        {validationErrors.customerName}
+                      </p>
+                    )}
+                  </div>
+                  <div className="grid gap-1.5">
+                    <Label htmlFor="customer-phone">{o.customerPhone}</Label>
+                    <Input
+                      id="customer-phone"
+                      value={customerPhone}
+                      onChange={(e) => {
+                        // Only allow digits and + sign
+                        let value = e.target.value.replace(/[^\d+]/g, "");
+                        // Only allow + at the start
+                        if (value.indexOf("+") > 0) {
+                          value = value.replace(/\+/g, "");
+                        }
+                        handleCustomerSearch("phone", customerName, value);
+                        setCustomerPhone(value);
+                        // Real-time validation
+                        if (value.trim() && !isValidPhone(value.trim())) {
+                          setValidationErrors((prev) => ({
+                            ...prev,
+                            customerPhone: o.validation.customerPhoneInvalid,
+                          }));
+                        } else {
+                          setValidationErrors((prev) => {
+                            const next = { ...prev };
+                            if (
+                              next.customerPhone ===
+                              o.validation.customerPhoneInvalid
+                            ) {
+                              delete next.customerPhone;
+                            }
+                            return next;
+                          });
+                        }
+                      }}
+                      placeholder={o.customerPhonePlaceholder}
+                      disabled={!!selectedCustomerId}
+                      dir="ltr"
+                      className="h-10 text-start"
+                    />
+                    {validationErrors.customerPhone && (
+                      <p className="text-destructive text-sm">
+                        {validationErrors.customerPhone}
                       </p>
                     )}
                   </div>
                 </div>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => {
-                    setSelectedCustomerId(null);
-                    setSelectedCustomerNumber(null);
-                    setCustomerIdInput("");
-                    setCustomerLookup("idle");
-                    setCustomerName("");
-                    setCustomerPhone("");
-                  }}
-                >
-                  <X className="size-4" />
-                </Button>
+
+                {/* Live suggestions while typing */}
+                {showSearchResults && searchResults.length > 0 && (
+                  <div className="shadow-card z-10 rounded-xl border bg-popover">
+                    {searchResults.map((cust) => (
+                      <button
+                        key={cust.id}
+                        type="button"
+                        className="hover:bg-accent flex w-full cursor-pointer flex-col items-start gap-0.5 border-b px-3 py-2 text-start transition-colors last:border-b-0"
+                        onClick={() => selectCustomer(cust)}
+                      >
+                        <span className="text-sm font-medium">{cust.name}</span>
+                        {cust.phone && (
+                          <span
+                            className="text-muted-foreground text-xs"
+                            dir="ltr"
+                          >
+                            {cust.phone}
+                          </span>
+                        )}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {showSearchResults &&
+                searchResults.length === 0 &&
+                (customerName.trim() || customerPhone.trim()) ? (
+                  <p className="text-muted-foreground flex items-center gap-1.5 text-xs">
+                    <Plus className="size-3.5" />
+                    {o.autoCreateHint}
+                  </p>
+                ) : null}
+
+                {/* Selected customer */}
+                {selectedCustomerId && (
+                  <div className="animate-scale-in border-success/30 bg-success/5 flex items-center justify-between gap-3 rounded-xl border p-3">
+                    <div className="flex items-center gap-3">
+                      <span className="bg-success/15 text-success grid size-9 place-items-center rounded-full text-sm font-bold">
+                        {(customerName.trim()[0] || "؟").toUpperCase()}
+                      </span>
+                      <div className="min-w-0">
+                        <p className="flex flex-wrap items-center gap-1.5 font-medium">
+                          {customerName}
+                          {selectedCustomerNumber != null ? (
+                            <span
+                              dir="ltr"
+                              className="text-muted-foreground font-mono text-xs tabular-nums"
+                            >
+                              #{formatCustomerNumber(selectedCustomerNumber)}
+                            </span>
+                          ) : null}
+                        </p>
+                        {customerPhone && (
+                          <p
+                            className="text-muted-foreground text-sm"
+                            dir="ltr"
+                          >
+                            {customerPhone}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label={o.customer}
+                      onClick={() => {
+                        // Detach the chip but keep the values in the inputs and
+                        // keep the same client as the save target, so a single
+                        // wrong letter/digit can be corrected in place.
+                        setDetachedCustomerId(selectedCustomerId);
+                        setSelectedCustomerId(null);
+                        setSelectedCustomerNumber(null);
+                        setCustomerIdInput("");
+                        setCustomerLookup("idle");
+                      }}
+                    >
+                      <X className="size-4" />
+                    </Button>
+                  </div>
+                )}
+
+                <div className="flex items-center gap-3">
+                  <Separator className="flex-1" />
+                  <span className="text-muted-foreground shrink-0 text-xs">
+                    {o.customerId}
+                  </span>
+                  <Separator className="flex-1" />
+                </div>
+
+                {/* Returning customer lookup by Customer ID */}
+                <div className="bg-muted/30 grid gap-2 rounded-xl border p-3">
+                  <div className="flex flex-wrap gap-2">
+                    <Input
+                      id="customer-id"
+                      value={customerIdInput}
+                      onChange={(e) => {
+                        const v = e.target.value
+                          .replace(/\D/g, "")
+                          .slice(0, 9);
+                        setCustomerIdInput(v);
+                        setCustomerLookup("idle");
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          handleLookupCustomer();
+                        }
+                      }}
+                      placeholder={o.customerIdPlaceholder}
+                      autoComplete="off"
+                      dir="ltr"
+                      className="font-mono h-10 min-w-40 flex-1 text-start tabular-nums"
+                      disabled={!!selectedCustomerId}
+                    />
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className="h-10"
+                      onClick={handleLookupCustomer}
+                      disabled={
+                        !!selectedCustomerId ||
+                        customerLookup === "checking" ||
+                        customerIdInput.trim().length === 0
+                      }
+                    >
+                      {customerLookup === "checking" ? (
+                        <Loader2 className="animate-spin" />
+                      ) : (
+                        <Search />
+                      )}
+                      {o.searchCustomer}
+                    </Button>
+                  </div>
+
+                  {customerIdInput && (
+                    <p className="text-muted-foreground text-xs">
+                      {o.customerNumberHint.replace(
+                        "{number}",
+                        customerIdInput.padStart(5, "0")
+                      )}
+                    </p>
+                  )}
+                  {customerLookup === "checking" && (
+                    <p className="text-muted-foreground flex items-center gap-1.5 text-xs">
+                      <Loader2 className="size-3.5 animate-spin" />
+                      {o.customerLookupSearching}
+                    </p>
+                  )}
+                  {customerLookup === "found" && selectedCustomerId && (
+                    <p className="text-success flex items-center gap-1.5 text-xs font-medium">
+                      <CheckCircle className="size-3.5" />
+                      {o.customerFound}
+                      {selectedCustomerNumber != null ? (
+                        <span dir="ltr" className="font-mono tabular-nums">
+                          #{formatCustomerNumber(selectedCustomerNumber)}
+                        </span>
+                      ) : null}
+                    </p>
+                  )}
+                  {customerLookup === "notfound" && (
+                    <div className="border-destructive/30 bg-destructive/5 rounded-xl border p-3 text-sm">
+                      <p className="text-destructive flex items-center gap-1.5 font-medium">
+                        <X className="size-3.5" />
+                        {o.customerNotFound}
+                      </p>
+                      <p className="text-muted-foreground mt-1 text-xs">
+                        {o.customerNotFoundCreateHint}
+                      </p>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="mt-2"
+                        onClick={() => {
+                          setCustomerIdInput("");
+                          setCustomerLookup("idle");
+                          document.getElementById("customer-name")?.focus();
+                        }}
+                      >
+                        <Plus className="size-3.5" />
+                        {o.customerCreateNew}
+                      </Button>
+                    </div>
+                  )}
+                </div>
+
+                {validationErrors.customer && (
+                  <p className="text-destructive text-sm">
+                    {validationErrors.customer}
+                  </p>
+                )}
+              </CardContent>
+            </Card>
+
+            {pickupEnabled ? (
+              <Card className="gap-0 overflow-hidden py-0">
+                <div className="bg-primary/5 flex items-center gap-3 border-b p-4">
+                  <span className="bg-primary/10 text-primary grid size-10 shrink-0 place-items-center rounded-xl">
+                    <CalendarClock className="size-5" />
+                  </span>
+                  <p className="font-heading font-semibold">{o.pickupAt}</p>
+                </div>
+                <CardContent className="grid gap-2 p-4">
+                  <Input
+                    type="datetime-local"
+                    value={pickupAt}
+                    onChange={(e) => setPickupAt(e.target.value)}
+                    className="h-10"
+                  />
+                  <p className="text-muted-foreground text-xs">
+                    {o.pickupAtHint}
+                  </p>
+                </CardContent>
+              </Card>
+            ) : null}
+          </div>
+
+          {/* Services */}
+          <Card className="gap-0 overflow-hidden py-0">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b p-4">
+              <div className="flex items-center gap-3">
+                <span className="bg-primary/10 text-primary grid size-10 shrink-0 place-items-center rounded-xl">
+                  <Sparkles className="size-5" />
+                </span>
+                <div>
+                  <p className="font-heading font-semibold">{o.services}</p>
+                  <p className="text-muted-foreground text-xs">
+                    {o.selectServiceHint}
+                  </p>
+                </div>
               </div>
-            )}
+              {orderItems.length > 0 ? (
+                <Badge variant="secondary">
+                  {o.itemCount.replace("{count}", String(orderItems.length))}
+                </Badge>
+              ) : null}
+            </div>
 
-            {validationErrors.customer && (
-              <p className="text-destructive text-sm">{validationErrors.customer}</p>
-            )}
-          </CardContent>
-        </Card>
+            <CardContent className="grid gap-4 p-4">
+              <div className="relative">
+                <Search className="text-muted-foreground absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2" />
+                <Input
+                  value={serviceSearch}
+                  onChange={(e) => setServiceSearch(e.target.value)}
+                  placeholder={o.serviceSearchPlaceholder}
+                  className="bg-background h-10 ps-9"
+                />
+              </div>
 
-        {/* Services */}
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2.5">
-              <span className="grid size-8 place-items-center rounded-lg bg-primary/10 text-primary">
-                <ReceiptText className="size-4" />
-              </span>
-              {o.services}
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="grid gap-4">
-            {/* Available Services */}
-            <div>
-              <Label>{o.availableServices}</Label>
               {services.length === 0 ? (
-                <p className="text-muted-foreground text-sm">{o.noServicesAvailable}</p>
+                <p className="text-muted-foreground text-sm">
+                  {o.noServicesAvailable}
+                </p>
+              ) : filteredServices.length === 0 ? (
+                <p className="text-muted-foreground flex items-center gap-1.5 text-sm">
+                  <Search className="size-4" />
+                  {o.noServiceMatch}
+                </p>
               ) : (
-                <div className="pb-2">
-                  <div className="flex flex-wrap gap-2 mt-2 " >
-                    {services.map((service) => {
+                <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+                  {filteredServices.map((service) => {
                     const isSelected = selectedServiceId === service.id;
                     return (
                       <button
                         key={service.id}
                         type="button"
                         onClick={() => handleServiceSelect(service.id)}
+                        aria-pressed={isSelected}
                         className={cn(
-                          "group flex cursor-pointer flex-col items-start gap-1 rounded-xl border px-3 py-2.5 text-start transition-all",
+                          "group relative flex w-full cursor-pointer flex-col items-start gap-2 rounded-xl border p-3 text-start transition-all",
                           isSelected
-                            ? "shadow-sm border-primary/40 bg-primary/8 ring-1 ring-primary/30"
-                            : "hover:border-primary/30 hover:bg-accent/50"
+                            ? "border-primary bg-primary/5 shadow-sm ring-2 ring-primary/15"
+                            : "bg-background hover:border-primary/30 hover:bg-accent/40"
                         )}
                       >
                         <span
                           className={cn(
-                            "text-sm font-semibold",
-                            isSelected ? "text-primary" : ""
+                            "grid size-10 place-items-center rounded-xl transition-colors",
+                            isSelected
+                              ? "bg-primary text-primary-foreground"
+                              : "bg-primary/10 text-primary"
                           )}
                         >
+                          <Sparkles className="size-5" />
+                        </span>
+                        <span className="line-clamp-2 text-sm font-semibold leading-snug">
                           {service.name}
                         </span>
-                        <span className="text-muted-foreground text-xs tabular-nums">
-                          {formatMoney(dict, service.price)} {o.currency}
+                        <span className="text-primary text-sm font-bold tabular-nums">
+                          {formatMoney(dict, service.price)}
                         </span>
+                        <span className="text-muted-foreground text-[11px]">
+                          {service.has_serial
+                            ? o.serialNumber
+                            : o.basketRequiredHint}
+                        </span>
+                        {isSelected ? (
+                          <span className="bg-primary text-primary-foreground absolute end-2 top-2 grid size-5 place-items-center rounded-full">
+                            <Check className="size-3 group-hover:hidden" />
+                            <X className="hidden size-3 group-hover:block" />
+                          </span>
+                        ) : null}
                       </button>
                     );
                   })}
                 </div>
-              </div>
-            )}
-            </div>
-            {selectedService && (
-              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4 border-t pt-4">
-                <div>
-                  <Label>{o.quantity}</Label>
-                  <Input
-                    type="number"
-                    min="0.01"
-                    step="any"
-                    value={quantity}
-                    onChange={(e) => {
-                      const val = parseFloat(e.target.value);
-                      setQuantity(isNaN(val) || val <= 0 ? 1 : val);
-                      setValidationErrors((prev) => ({ ...prev, quantity: "" }));
-                    }}
-                    placeholder={o.quantityPlaceholder}
-                  />
-                  {validationErrors.quantity && (
-                    <p className="text-destructive text-sm">{validationErrors.quantity}</p>
-                  )}
-                </div>
+              )}
 
-                {selectedService.has_serial && (
-                  <div>
-                    <Label>{o.serialNumber}</Label>
-                    <Input
-                      type="number"
-                      min="1"
-                      value={serialNumber || ""}
-                      onChange={(e) => setSerialNumber(parseInt(e.target.value) || null)}
-                      readOnly
-                    />
+              {selectedService ? (
+                <div className="bg-muted/30 grid gap-4 rounded-xl border p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <p className="text-muted-foreground text-xs">
+                        {o.serviceSelected}
+                      </p>
+                      <p className="font-heading font-semibold">
+                        {selectedService.name}
+                      </p>
+                    </div>
+                    <Badge variant="secondary">
+                      {formatMoney(dict, selectedService.price)}
+                    </Badge>
                   </div>
-                )}
 
-                <div className="sm:col-span-2 lg:col-span-2">
-                  <Label>{o.baskets}</Label>
-                  <div className="flex flex-wrap gap-2">
-                    {basketNumbers.map((basket, idx) => (
-                      <Badge key={idx} variant="secondary" className="gap-1">
-                        {basket}
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <div className="grid gap-1.5">
+                      <Label>{o.quantity}</Label>
+                      <div className="flex items-center gap-2">
                         <Button
                           type="button"
-                          variant="ghost"
+                          variant="outline"
                           size="icon"
-                          className="h-5 w-5 p-0"
-                          onClick={() => handleRemoveBasket(basket)}
+                          className="h-10 w-10 shrink-0"
+                          aria-label={o.quantity}
+                          disabled={quantity <= 1}
+                          onClick={() =>
+                            setQuantity((value) => Math.max(1, value - 1))
+                          }
                         >
-                          <X className="size-3" />
+                          <Minus className="size-4" />
                         </Button>
-                      </Badge>
-                    ))}
-                    <div className="flex gap-2 items-end">
-                      <Input
-                        value={newBasketNumber}
-                        onChange={(e) => {
-                          setNewBasketNumber(e.target.value);
-                          setBasketError(null);
-                          setValidationErrors((prev) => {
-                            const next = { ...prev };
-                            delete next.baskets;
-                            return next;
-                          });
-                        }}
-                        placeholder={o.basketNumberPlaceholder}
-                        className="w-32"
-                        disabled={checkingBasket === newBasketNumber}
-                      />
-                      <Button
-                        type="button"
-                        size="sm"
-                        onClick={handleAddBasket}
-                        disabled={!newBasketNumber.trim() || checkingBasket === newBasketNumber}
-                      >
-                        {checkingBasket === newBasketNumber ? (
-                          <Loader2 className="size-4 animate-spin" />
-                        ) : (
+                        <Input
+                          type="number"
+                          min="0.01"
+                          step="any"
+                          value={quantity}
+                          onChange={(e) => {
+                            const val = parseFloat(e.target.value);
+                            setQuantity(isNaN(val) || val <= 0 ? 1 : val);
+                            setValidationErrors((prev) => ({
+                              ...prev,
+                              quantity: "",
+                            }));
+                          }}
+                          placeholder={o.quantityPlaceholder}
+                          className="h-10 text-center tabular-nums"
+                        />
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="icon"
+                          className="h-10 w-10 shrink-0"
+                          aria-label={o.quantity}
+                          onClick={() =>
+                            setQuantity((value) => value + 1)
+                          }
+                        >
                           <Plus className="size-4" />
-                        )}
-                      </Button>
+                        </Button>
+                      </div>
+                      {validationErrors.quantity && (
+                        <p className="text-destructive text-sm">
+                          {validationErrors.quantity}
+                        </p>
+                      )}
+                    </div>
+
+                    {selectedService.has_serial ? (
+                      <div className="grid gap-1.5">
+                        <Label>{o.serialNumber}</Label>
+                        <Input
+                          type="number"
+                          min="1"
+                          value={serialNumber || ""}
+                          onChange={(e) =>
+                            setSerialNumber(parseInt(e.target.value) || null)
+                          }
+                          readOnly
+                          className="h-10"
+                        />
+                      </div>
+                    ) : null}
+
+                    <div
+                      className={cn(
+                        "grid gap-1.5",
+                        selectedService.has_serial && "sm:col-span-2"
+                      )}
+                    >
+                      <Label>{o.baskets}</Label>
+                      <div className="flex flex-wrap items-center gap-2">
+                        {basketNumbers.map((basket, idx) => (
+                          <Badge key={idx} variant="secondary" className="gap-1">
+                            {basket}
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              className="h-5 w-5 p-0"
+                              onClick={() => handleRemoveBasket(basket)}
+                            >
+                              <X className="size-3" />
+                            </Button>
+                          </Badge>
+                        ))}
+                        <div className="flex items-end gap-2">
+                          <Input
+                            value={newBasketNumber}
+                            onChange={(e) => {
+                              setNewBasketNumber(e.target.value);
+                              setBasketError(null);
+                              setValidationErrors((prev) => {
+                                const next = { ...prev };
+                                delete next.baskets;
+                                return next;
+                              });
+                            }}
+                            placeholder={o.basketNumberPlaceholder}
+                            className="h-10 w-32"
+                            disabled={checkingBasket === newBasketNumber}
+                          />
+                          <Button
+                            type="button"
+                            size="icon"
+                            className="h-10 w-10 shrink-0"
+                            onClick={handleAddBasket}
+                            disabled={
+                              !newBasketNumber.trim() ||
+                              checkingBasket === newBasketNumber
+                            }
+                          >
+                            {checkingBasket === newBasketNumber ? (
+                              <Loader2 className="size-4 animate-spin" />
+                            ) : (
+                              <Plus className="size-4" />
+                            )}
+                          </Button>
+                        </div>
+                      </div>
+                      {basketError && (
+                        <p className="text-destructive text-sm">{basketError}</p>
+                      )}
+                      {validationErrors.baskets && (
+                        <p className="text-destructive text-sm">
+                          {validationErrors.baskets}
+                        </p>
+                      )}
+                      {serviceRequiresBasket &&
+                      basketNumbers.length === 0 &&
+                      !validationErrors.baskets ? (
+                        <p className="text-muted-foreground text-xs">
+                          {o.basketRequiredHint}
+                        </p>
+                      ) : null}
                     </div>
                   </div>
-                  {basketError && <p className="text-destructive text-sm">{basketError}</p>}
-                  {validationErrors.baskets && (
-                    <p className="text-destructive text-sm">{validationErrors.baskets}</p>
-                  )}
-                  {serviceRequiresBasket && basketNumbers.length === 0 && !validationErrors.baskets ? (
-                    <p className="text-muted-foreground text-sm">{o.basketRequiredHint}</p>
-                  ) : null}
-                </div>
 
-                <div className="sm:col-span-2 lg:col-span-4">
                   <Button
                     type="button"
                     onClick={handleAddService}
                     disabled={!serviceRdyToAdd}
-                    className="w-full"
+                    className="h-10 w-full sm:w-auto"
                   >
-                    <Plus className="size-4 mr-2" />
+                    <Plus className="size-4" />
                     {o.addService}
                   </Button>
                   {validationErrors.service && (
-                    <p className="text-destructive text-sm">{validationErrors.service}</p>
+                    <p className="text-destructive text-sm">
+                      {validationErrors.service}
+                    </p>
                   )}
                 </div>
-              </div>
-            )}
+              ) : null}
 
-            {validationErrors.services ? (
-              <p className="animate-fade-in-up border-destructive/30 bg-destructive/5 flex items-center gap-2 rounded-xl border px-3 py-2.5 text-sm text-destructive">
-                <ReceiptText className="size-4 shrink-0" />
-                {validationErrors.services}
-              </p>
-            ) : null}
-          </CardContent>
-        </Card>
+              {validationErrors.services ? (
+                <p className="animate-fade-in-up border-destructive/30 bg-destructive/5 text-destructive flex items-center gap-2 rounded-xl border px-3 py-2.5 text-sm">
+                  <ReceiptText className="size-4 shrink-0" />
+                  {validationErrors.services}
+                </p>
+              ) : null}
+            </CardContent>
+          </Card>
 
-        {/* Order Items Table */}
-        {orderItems.length > 0 && (
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2.5">
-                <span className="grid size-8 place-items-center rounded-lg bg-success/10 text-success">
-                  <CheckCircle className="size-4" />
+          {/* Payment & Delivery */}
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Card className="gap-0 overflow-hidden py-0">
+              <div className="flex items-center gap-3 border-b p-4">
+                <span className="bg-primary/10 text-primary grid size-10 shrink-0 place-items-center rounded-xl">
+                  <CreditCard className="size-5" />
                 </span>
-                {o.services} ({orderItems.length})
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="overflow-x-auto">
-              <div className="min-w-[700px]">
-                <Table className="w-full">
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead className="whitespace-nowrap">{o.orderTable.quantity}</TableHead>
-                      <TableHead className="whitespace-nowrap">{o.orderTable.serial}</TableHead>
-                      <TableHead className="whitespace-nowrap">{o.orderTable.baskets}</TableHead>
-                      <TableHead className="whitespace-nowrap">{o.orderTable.price}</TableHead>
-                      <TableHead className="whitespace-nowrap">{o.orderTable.service}</TableHead>
-                      <TableHead className="whitespace-nowrap">{o.orderTable.actions}</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {orderItems.map((item, index) => (
-                      <TableRow key={index}>
-                        <TableCell className="whitespace-nowrap">{item.quantity}x</TableCell>
-                        <TableCell className="whitespace-nowrap">{item.serial_number || "-"}</TableCell>
-                        <TableCell className="whitespace-nowrap">
-                          {(item.basket_numbers?.length || 0) > 0 ? (
-                            <span className="flex gap-1 flex-nowrap">
-                              {(item.basket_numbers || []).map((b, i) => (
-                                <Badge key={i} variant="outline" className="text-xs whitespace-nowrap">
-                                  {b}
-                                </Badge>
-                              ))}
-                            </span>
-                          ) : (
-                            <span className="text-muted-foreground">-</span>
-                          )}
-                        </TableCell>
-                        <TableCell className="whitespace-nowrap">
-                          {formatMoney(dict, item.unit_price * item.quantity)} {o.currency}
-                        </TableCell>
-                        <TableCell className="whitespace-nowrap font-medium">{item.service_name}</TableCell>
-                        <TableCell>
+                <p className="font-heading font-semibold">{o.payment}</p>
+                <Badge
+                  variant={paid ? "success" : "secondary"}
+                  className="ms-auto"
+                >
+                  {paid ? o.paid : o.unpaid}
+                </Badge>
+              </div>
+              <CardContent className="grid gap-4 p-4">
+                <div className="flex items-center justify-between gap-3">
+                  <Label>{o.isPaid}</Label>
+                  <Switch checked={paid} onCheckedChange={setPaid} />
+                </div>
+              </CardContent>
+            </Card>
+
+            <Card className="gap-0 overflow-hidden py-0">
+              <div className="flex items-center gap-3 border-b p-4">
+                <span className="bg-info/10 text-info grid size-10 shrink-0 place-items-center rounded-xl">
+                  <Truck className="size-5" />
+                </span>
+                <p className="font-heading font-semibold">{o.delivery}</p>
+                <Badge
+                  variant={delivery ? "info" : "secondary"}
+                  className="ms-auto"
+                >
+                  {delivery ? o.delivery : o.noPickup}
+                </Badge>
+              </div>
+              <CardContent className="grid gap-4 p-4">
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <Label>{o.enableDelivery}</Label>
+                    <p className="text-muted-foreground text-xs">
+                      {o.deliverySwitchHint}
+                    </p>
+                  </div>
+                  <Switch checked={delivery} onCheckedChange={setDelivery} />
+                </div>
+
+                {delivery ? (
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <div className="grid gap-1.5">
+                      <Label>{o.deliveryPrice}</Label>
+                      <Input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        value={deliveryPrice}
+                        onChange={(e) => {
+                          setDeliveryPrice(parseFloat(e.target.value) || 0);
+                          setValidationErrors((prev) => ({
+                            ...prev,
+                            deliveryPrice: "",
+                          }));
+                        }}
+                        placeholder={o.deliveryPricePlaceholder}
+                        className="h-10"
+                      />
+                      {validationErrors.deliveryPrice && (
+                        <p className="text-destructive text-sm">
+                          {validationErrors.deliveryPrice}
+                        </p>
+                      )}
+                    </div>
+                    <div className="grid gap-1.5 sm:col-span-2">
+                      <Label>{o.deliveryAddress}</Label>
+                      <Textarea
+                        value={deliveryAddress}
+                        onChange={(e) => {
+                          setDeliveryAddress(e.target.value);
+                          setValidationErrors((prev) => ({
+                            ...prev,
+                            deliveryAddress: "",
+                          }));
+                        }}
+                        placeholder={o.deliveryAddressPlaceholder}
+                        rows={3}
+                      />
+                      {validationErrors.deliveryAddress && (
+                        <p className="text-destructive text-sm">
+                          {validationErrors.deliveryAddress}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                ) : null}
+              </CardContent>
+            </Card>
+          </div>
+        </div>
+
+        {/* Order summary */}
+        <aside className="lg:sticky lg:top-6">
+          <Card className="gap-0 overflow-hidden py-0">
+            <div className="bg-secondary text-secondary-foreground flex items-center gap-2.5 p-4">
+              <span className="grid size-9 place-items-center rounded-xl bg-white/10">
+                <ReceiptText className="size-4" />
+              </span>
+              <div className="min-w-0">
+                <p className="font-heading font-semibold">{o.orderSummary}</p>
+                <p className="text-xs text-white/70">{o.summaryHint}</p>
+              </div>
+              <Badge
+                variant="secondary"
+                className="ms-auto shrink-0 bg-white/10 text-white"
+              >
+                {o.itemCount.replace("{count}", String(orderItems.length))}
+              </Badge>
+            </div>
+
+            <CardContent className="grid gap-4 p-4">
+              {orderItems.length === 0 ? (
+                <div className="text-muted-foreground grid place-items-center gap-1 py-6 text-center">
+                  <ReceiptText className="size-6" />
+                  <p className="text-sm font-medium">{o.noItemsYet}</p>
+                  <p className="max-w-48 text-xs">{o.selectServiceHint}</p>
+                </div>
+              ) : (
+                <div className="grid gap-1">
+                  {orderItems.map((item, index) => (
+                    <div
+                      key={index}
+                      className="grid gap-1.5 border-b py-2.5 last:border-b-0"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-medium">
+                            {item.service_name}
+                          </p>
+                          <p
+                            className="text-muted-foreground text-xs tabular-nums"
+                            dir="ltr"
+                          >
+                            ×{item.quantity} ·{" "}
+                            {formatMoney(dict, item.unit_price)}
+                          </p>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          <span className="text-sm font-bold tabular-nums">
+                            {formatMoney(
+                              dict,
+                              item.unit_price * item.quantity
+                            )}
+                          </span>
                           <Button
                             type="button"
                             variant="ghost"
-                            size="icon"
+                            size="icon-xs"
                             className="text-destructive hover:text-destructive"
+                            aria-label={o.delete}
                             onClick={() => handleRemoveService(index)}
                           >
-                            <Trash2 className="size-4" />
+                            <Trash2 className="size-3.5" />
                           </Button>
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              </div>
-            </CardContent>
-          </Card>
-        )}
-
-        {/* Payment & Delivery */}
-        <div className="grid gap-4 sm:grid-cols-2">
-          {/* Payment */}
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2.5">
-                <span className="grid size-8 place-items-center rounded-lg bg-primary/10 text-primary">
-                  <CreditCard className="size-4" />
-                </span>
-                {o.payment}
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="grid gap-4">
-              <div className="flex items-center justify-between">
-                <Label>{o.isPaid}</Label>
-                <Switch
-                  checked={paid}
-                  onCheckedChange={setPaid}
-                />
-              </div>
-              
-            </CardContent>
-          </Card>
-
-          {/* Pickup */}
-          {pickupEnabled ? (
-            <Card>
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2.5">
-                  <span className="grid size-8 place-items-center rounded-lg bg-primary/10 text-primary">
-                    <CalendarClock className="size-4" />
-                  </span>
-                  {o.pickupAt}
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="grid gap-2">
-                <Input
-                  type="datetime-local"
-                  value={pickupAt}
-                  onChange={(e) => setPickupAt(e.target.value)}
-                />
-                <p className="text-muted-foreground text-xs">
-                  {o.pickupAtHint}
-                </p>
-              </CardContent>
-            </Card>
-          ) : null}
-
-          {/* Delivery */}
-          {deliveryEnabled ? (
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2.5">
-                <span className="grid size-8 place-items-center rounded-lg bg-info/10 text-info">
-                  <Truck className="size-4" />
-                </span>
-                {o.delivery}
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="grid gap-4">
-              <div className="flex items-center justify-between">
-                <Label>{o.enableDelivery}</Label>
-                <Switch
-                  checked={delivery}
-                  onCheckedChange={setDelivery}
-                />
-              </div>
-
-              {delivery && (
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <div>
-                    <Label>{o.deliveryPrice}</Label>
-                    <Input
-                      type="number"
-                      min="0"
-                      step="0.01"
-                      value={deliveryPrice}
-                      onChange={(e) => {
-                        setDeliveryPrice(parseFloat(e.target.value) || 0);
-                        setValidationErrors((prev) => ({ ...prev, deliveryPrice: "" }));
-                      }}
-                      placeholder={o.deliveryPricePlaceholder}
-                    />
-                    {validationErrors.deliveryPrice && (
-                      <p className="text-destructive text-sm">{validationErrors.deliveryPrice}</p>
-                    )}
-                  </div>
-                  <div className="sm:col-span-2">
-                    <Label>{o.deliveryAddress}</Label>
-                    <Textarea
-                      value={deliveryAddress}
-                      onChange={(e) => {
-                        setDeliveryAddress(e.target.value);
-                        setValidationErrors((prev) => ({ ...prev, deliveryAddress: "" }));
-                      }}
-                      placeholder={o.deliveryAddressPlaceholder}
-                      rows={3}
-                    />
-                    {validationErrors.deliveryAddress && (
-                      <p className="text-destructive text-sm">{validationErrors.deliveryAddress}</p>
-                    )}
-                  </div>
+                        </div>
+                      </div>
+                      {item.serial_number || (item.basket_numbers?.length || 0) > 0 ? (
+                        <div className="text-muted-foreground flex flex-wrap items-center gap-1.5 text-[11px]">
+                          {item.serial_number ? (
+                            <span dir="ltr">
+                              {o.orderTable.serial}: {item.serial_number}
+                            </span>
+                          ) : null}
+                          {(item.basket_numbers || []).map((b, i) => (
+                            <Badge
+                              key={i}
+                              variant="outline"
+                              className="h-4 text-[10px]"
+                            >
+                              {b}
+                            </Badge>
+                          ))}
+                        </div>
+                      ) : null}
+                    </div>
+                  ))}
                 </div>
               )}
+
+              <div className="grid gap-2 text-sm">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-muted-foreground">
+                    {o.servicesTotal}
+                  </span>
+                  <span className="font-semibold tabular-nums">
+                    {formatMoney(dict, servicesTotal)}
+                  </span>
+                </div>
+                {delivery && deliveryPrice > 0 && (
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-muted-foreground">
+                      {o.deliveryPriceLabel}
+                    </span>
+                    <span className="font-semibold tabular-nums">
+                      {formatMoney(dict, deliveryPrice)}
+                    </span>
+                  </div>
+                )}
+                <Separator />
+                <div className="bg-primary/5 flex items-baseline justify-between gap-2 rounded-lg px-2.5 py-2">
+                  <span className="text-sm font-semibold">{o.totalAmount}</span>
+                  <span className="text-primary text-xl font-bold tabular-nums">
+                    {formatMoney(dict, totalPrice)}
+                  </span>
+                </div>
+              </div>
+
+              {validationErrors.services ? (
+                <p className="border-destructive/30 bg-destructive/5 text-destructive flex items-center gap-2 rounded-xl border px-3 py-2 text-xs">
+                  <ReceiptText className="size-3.5 shrink-0" />
+                  {validationErrors.services}
+                </p>
+              ) : null}
+
+              <div className="grid gap-2">
+                <Button
+                  type="submit"
+                  size="lg"
+                  className="h-11 w-full"
+                  disabled={submitting}
+                >
+                  {submitting ? (
+                    <Loader2 className="size-4 animate-spin" />
+                  ) : (
+                    <CheckCircle className="size-4" />
+                  )}
+                  {isEditMode ? o.updateOrder : o.createOrder}
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="h-10 w-full"
+                  onClick={handleReset}
+                  disabled={submitting}
+                >
+                  <RotateCcw className="size-4" />
+                  {o.resetForm}
+                </Button>
+              </div>
             </CardContent>
           </Card>
-          ) : null}
-        </div>
-
-        {/* Price Summary */}
-        <Card className="border-primary/30 bg-gradient-to-br from-primary/8 to-primary/3">
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <ReceiptText className="size-5 text-primary" />
-              {o.priceSummary}
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="grid gap-3">
-            <div className="flex justify-between">
-              <span className="text-muted-foreground">{o.servicesTotal}</span>
-              <span className="font-semibold tabular-nums">
-                {formatMoney(dict, servicesTotal)} {o.currency}
-              </span>
-            </div>
-            {deliveryEnabled && delivery && deliveryPrice > 0 && (
-              <div className="flex justify-between">
-                <span className="text-muted-foreground">{o.deliveryPriceLabel}</span>
-                <span className="font-semibold tabular-nums">
-                  {formatMoney(dict, deliveryPrice)} {o.currency}
-                </span>
-              </div>
-            )}
-            <Separator />
-            <div className="flex items-baseline justify-between">
-              <span className="text-base font-semibold">{o.totalAmount}</span>
-              <span className="text-3xl font-bold tabular-nums text-primary">
-                {formatMoney(dict, totalPrice)}{" "}
-                <span className="text-sm font-medium">{o.currency}</span>
-              </span>
-            </div>
-          </CardContent>
-        </Card>
-
-        {/* Submit Buttons */}
-        <div className="sticky bottom-4 flex gap-3 rounded-2xl border bg-card/90 p-3 shadow-card backdrop-blur">
-          <Button
-            type="submit"
-            size="lg"
-            className="flex-1"
-            disabled={submitting}
-          >
-            {submitting ? (
-              <>
-                <Loader2 className="size-4 animate-spin" />
-                {isEditMode ? o.updateOrder : o.createOrder}
-              </>
-            ) : (
-              isEditMode ? o.updateOrder : o.createOrder
-            )}
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            size="lg"
-            onClick={handleReset}
-            disabled={submitting}
-          >
-            {o.resetForm}
-          </Button>
-        </div>
+        </aside>
       </form>
 
       <Dialog open={notifyOpen} onOpenChange={(open) => !open && finishAndLeave()}>

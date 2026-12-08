@@ -739,6 +739,8 @@ export type Database = {
           deleted_by: string | null;
           is_deleted: boolean;
           organization_id: string;
+          source: string;
+          customer_note: string | null;
         };
         Insert: {
           id?: string;
@@ -763,6 +765,8 @@ export type Database = {
           deleted_at?: string | null;
           deleted_by?: string | null;
           organization_id?: string;
+          source?: string;
+          customer_note?: string | null;
         };
         Update: {
           id?: string;
@@ -786,6 +790,8 @@ export type Database = {
           deleted_at?: string | null;
           deleted_by?: string | null;
           organization_id?: string;
+          source?: string;
+          customer_note?: string | null;
         };
         Relationships: [
           {
@@ -1038,6 +1044,84 @@ export type Database = {
             columns: ["organization_id"];
             isOneToOne: false;
             referencedRelation: "organizations";
+            referencedColumns: ["id"],
+          },
+        ];
+      };
+      store_settings: {
+        Row: {
+          organization_id: string;
+          is_published: boolean;
+          display_name: string | null;
+          tagline: string | null;
+          description: string | null;
+          logo_url: string | null;
+          cover_url: string | null;
+          phone: string | null;
+          whatsapp: string | null;
+          address: string | null;
+          city: string | null;
+          opening_hours: string | null;
+          default_branch_id: string | null;
+          offers_delivery: boolean;
+          delivery_fee: number;
+          min_order: number;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          organization_id: string;
+          is_published?: boolean;
+          display_name?: string | null;
+          tagline?: string | null;
+          description?: string | null;
+          logo_url?: string | null;
+          cover_url?: string | null;
+          phone?: string | null;
+          whatsapp?: string | null;
+          address?: string | null;
+          city?: string | null;
+          opening_hours?: string | null;
+          default_branch_id?: string | null;
+          offers_delivery?: boolean;
+          delivery_fee?: number;
+          min_order?: number;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          organization_id?: string;
+          is_published?: boolean;
+          display_name?: string | null;
+          tagline?: string | null;
+          description?: string | null;
+          logo_url?: string | null;
+          cover_url?: string | null;
+          phone?: string | null;
+          whatsapp?: string | null;
+          address?: string | null;
+          city?: string | null;
+          opening_hours?: string | null;
+          default_branch_id?: string | null;
+          offers_delivery?: boolean;
+          delivery_fee?: number;
+          min_order?: number;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "store_settings_organization_id_fkey";
+            columns: ["organization_id"];
+            isOneToOne: true;
+            referencedRelation: "organizations";
+            referencedColumns: ["id"],
+          },
+          {
+            foreignKeyName: "store_settings_default_branch_id_fkey";
+            columns: ["default_branch_id"];
+            isOneToOne: false;
+            referencedRelation: "branches";
             referencedColumns: ["id"],
           },
         ];

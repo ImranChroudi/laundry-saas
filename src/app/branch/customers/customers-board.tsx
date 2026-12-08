@@ -20,6 +20,7 @@ import {
   updateCustomerAction,
 } from "@/actions/customers";
 import { Button } from "@/components/ui/button";
+import { BranchPageHeader } from "@/components/branch/page-header";
 import { Card } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { formatCustomerNumber } from "@/lib/format";
@@ -146,36 +147,42 @@ export function CustomersBoard({
 
   return (
     <>
-      <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="font-heading text-2xl font-bold">{dict.customers.title}</h1>
-          <p className="text-muted-foreground text-sm">{dict.customers.description}</p>
-        </div>
-        <Button
-          size="lg"
-          onClick={() => {
-            setEditing(null);
-            setFormOpen(true);
-          }}
-        >
-          <Plus />
-          {dict.customers.add}
-        </Button>
-      </div>
+      <BranchPageHeader
+        icon={Users}
+        title={dict.customers.title}
+        description={dict.customers.description}
+        className="mb-6"
+        actions={
+          <Button
+            size="lg"
+            onClick={() => {
+              setEditing(null);
+              setFormOpen(true);
+            }}
+          >
+            <Plus />
+            {dict.customers.add}
+          </Button>
+        }
+      />
 
-      <div className="relative mb-5 w-full sm:w-80">
-        <Search className="text-muted-foreground absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2" />
-        <Input
-          value={q}
-          onChange={(e) => {
-            setQ(e.target.value);
-            setPage(1);
-          }}
-          dir="rtl"
-          placeholder={dict.customers.searchPlaceholder}
-          className="h-9 pe-4 ps-9"
-          aria-label={dict.customers.searchPlaceholder}
-        />
+      <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="relative w-full sm:max-w-sm">
+          <Search className="text-muted-foreground absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2" />
+          <Input
+            value={q}
+            onChange={(e) => {
+              setQ(e.target.value);
+              setPage(1);
+            }}
+            placeholder={dict.customers.searchPlaceholder}
+            className="bg-background h-10 ps-9 pe-4"
+            aria-label={dict.customers.searchPlaceholder}
+          />
+        </div>
+        <p className="text-muted-foreground text-sm">
+          {dict.customers.countLabel.replace("{count}", String(visible.length))}
+        </p>
       </div>
 
       {!hasCustomers ? (
@@ -212,7 +219,7 @@ export function CustomersBoard({
               <Card
                 key={c.id}
                 size="sm"
-                className="animate-fade-in-up transition-shadow hover:shadow-card-hover"
+                className="animate-fade-in-up hover:border-primary/25 transition-shadow hover:shadow-card-hover"
                 style={{ animationDelay: `${Math.min(i, 8) * 30}ms` }}
               >
                 <div className="flex items-start justify-between gap-2">
@@ -455,7 +462,6 @@ function CustomerFormDialog({
             <Input
               value={name}
               onChange={(e) => setName(e.target.value)}
-              dir="rtl"
               placeholder={dict.customers.namePlaceholder}
               autoComplete="off"
             />

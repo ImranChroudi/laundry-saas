@@ -213,9 +213,10 @@ export function updateOrderSchema(dict: Dict) {
 }
 export type UpdateOrderValues = z.infer<ReturnType<typeof updateOrderSchema>>;
 
-// ── Order counters (Super Admin only) ───────────────────────────────────────
+// ── Order counters (admins; branch-scoped) ───────────────────────────────────
 // The backend (increase_order_counter RPC + prevent-decrease trigger) enforces
-// the increase-only rule; the client schema only validates basic shape/shape.
+// the increase-only rule and branch access; the client schema only validates
+// basic shape.
 
 export function increaseOrderCounterSchema(dict: Dict) {
   return z.object({

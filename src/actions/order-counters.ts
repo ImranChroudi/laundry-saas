@@ -2,8 +2,13 @@
 
 import { revalidatePath } from "next/cache";
 
-import { getSessionProfile } from "@/lib/auth/guard";
-import { canAccessDashboard } from "@/lib/auth/roles";
+import {
+  buildAdminAccess,
+  canAccessBranch,
+  getSessionProfile,
+  type AdminUser,
+} from "@/lib/auth/guard";
+import { canOperate } from "@/lib/auth/roles";
 import { getDict } from "@/lib/i18n/get-dictionary";
 import { createClient } from "@/lib/supabase/server";
 import {
@@ -15,13 +20,16 @@ type CounterActionResult =
   | { ok: false; error: string };
 
 /**
- * Super Admin increases a branch's order counter.
+ * Admins raise a branch's order counter.
  *
- * The increase-only rule is enforced by the database itself:
- *   * `increase_order_counter` validates new_value >= current
+ * A super admin can edit every branch; a regular admin only the branches they
+ * are assigned to. The database enforces the same rule inside
+ * `increase_order_counter`:
+ *   * the RPC checks admin role + branch access,
+ *   * `increase_order_counter` validates new_value >= current,
  *   * the BEFORE UPDATE trigger `prevent_order_counter_decrease` hard-blocks
  *     any attempt to lower the counter, even bypassing the RPC.
- * This action only needs to check the caller's role and shape the result.
+ * This action checks the caller's role/scope first for a localized error.
  */
 export async function increaseOrderCounterAction(
   input: unknown
@@ -30,20 +38,30 @@ export async function increaseOrderCounterAction(
   const supabase = await createClient();
 
   const session = await getSessionProfile();
-  if (!session || !canAccessDashboard(session.profile.role)) {
-    return { ok: false, error: dict.branchDetail.notAuthorized };
-  }
-
-  const { data: isSuper, error: superError } = await supabase.rpc(
-    "is_super_admin"
-  );
-  if (superError || !isSuper) {
+  if (!session || !session.profile.is_active || !canOperate(session.profile.role)) {
     return { ok: false, error: dict.branchDetail.notAuthorized };
   }
 
   const parsed = increaseOrderCounterSchema(dict).safeParse(input);
   if (!parsed.success) {
     return { ok: false, error: parsed.error.issues[0].message };
+  }
+
+  // Branch isolation: super_admin is global, admin must be assigned.
+  const access = await buildAdminAccess(session.profile);
+  const admin: AdminUser = {
+    user: { id: session.profile.id, email: session.email },
+    profile: {
+      id: session.profile.id,
+      role: session.profile.role,
+      full_name: session.profile.full_name,
+      is_active: session.profile.is_active,
+      organization_id: session.profile.organization_id,
+    },
+    access,
+  };
+  if (!canAccessBranch(admin, parsed.data.branch_id)) {
+    return { ok: false, error: dict.branchDetail.notAuthorized };
   }
 
   const { data, error } = await supabase.rpc("increase_order_counter", {

@@ -1,25 +1,18 @@
 "use client";
 
-import {
-  Banknote,
-  ChevronRight,
-  ClipboardList,
-  Receipt,
-  Users,
-} from "lucide-react";
+import { ChevronRight, ClipboardList, Users } from "lucide-react";
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useSearchParams } from "next/navigation";
 
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { cn } from "cn";
 import {
-  Tabs,
-  TabsContent,
-  TabsList,
-  TabsTrigger,
-} from "@/components/ui/tabs";
-import { formatMoney } from "@/lib/format";
+  BRANCH_TAB_KEYS,
+  DEFAULT_BRANCH_TAB,
+  isBranchTabKey,
+  type BranchTabKey,
+} from "@/lib/branch-tabs";
 import type { Dict } from "@/lib/i18n/dictionaries";
 
 import { CashPanel } from "./cash-panel";
@@ -28,12 +21,10 @@ import { EmployeesPanel } from "./employees-panel";
 import { ExpensesPanel } from "./expenses-panel";
 import { ProductsPanel } from "./products-panel";
 import { ProductSalesPanel } from "./product-sales-panel";
-import { AccountPanel } from "./account-panel";
 import { AttendancePanel } from "./attendance-panel";
 import { OrdersPanel } from "./orders-panel";
 import { SectionError } from "./section-error";
 import { ServicesPanel } from "./services-panel";
-import { TabSelect } from "@/components/ui/tab-select";
 import type {
   AttendancePunchRow,
   AttendanceRow,
@@ -55,7 +46,6 @@ export type BranchSectionErrors = {
   expenses: boolean;
   products: boolean;
   cashLog: boolean;
-  access: boolean;
   attendance: boolean;
   punches: boolean;
   orders: boolean;
@@ -80,7 +70,7 @@ export function BranchDetailBoard({
   counter,
   cash,
   canAdjustCash,
-  accountHasUser,
+  canManageCounter,
   errors,
   enabledFeatures,
 }: {
@@ -100,7 +90,7 @@ export function BranchDetailBoard({
   counter: CounterRow | null;
   cash: CashRow | null;
   canAdjustCash: boolean;
-  accountHasUser: boolean;
+  canManageCounter: boolean;
   errors: BranchSectionErrors;
 }) {
   const d = dict.branchDetail;
@@ -108,48 +98,21 @@ export function BranchDetailBoard({
   const expensesEnabled = enabledFeatures.includes("expenses");
   const lowStockEnabled = enabledFeatures.includes("low_stock_alerts");
 
-  const [activeTab, setActiveTab] = useState("cash");
+  const searchParams = useSearchParams();
 
-  const tabOptions = [
-    { value: "cash", label: d.tabCash },
-    ...(expensesEnabled
-      ? [{ value: "expenses", label: d.tabExpenses }]
-      : []),
-    ...(productsEnabled
-      ? [
-          { value: "products", label: d.tabProducts ?? "Products" },
-          { value: "productSales", label: "Product Sales" },
-        ]
-      : []),
-    { value: "employees", label: d.tabEmployees },
-    { value: "services", label: d.tabServices },
-    { value: "orders", label: d.tabOrders },
-    { value: "counter", label: d.tabCounters },
-    { value: "account", label: d.tabAccount },
-    { value: "attendance", label: d.tabAttendance },
-  ];
+  const allowedTabs = BRANCH_TAB_KEYS.filter((key) => {
+    if (key === "expenses") return expensesEnabled;
+    if (key === "products" || key === "productSales") return productsEnabled;
+    return true;
+  });
 
-  const monthPrefix = useMemo(() => new Date().toISOString().slice(0, 7), []);
-  const monthExpenses = expenses.filter((e) =>
-    e.created_at.startsWith(monthPrefix)
-  );
-  const monthTotal = useMemo(
-    () => monthExpenses.reduce((sum, e) => sum + Number(e.amount), 0),
-    [monthExpenses]
-  );
+  const requestedTab = searchParams.get("tab");
+  const activeTab: BranchTabKey =
+    isBranchTabKey(requestedTab) && allowedTabs.includes(requestedTab)
+      ? requestedTab
+      : DEFAULT_BRANCH_TAB;
+
   const liveServices = services.filter((s) => !s.is_deleted).length;
-
-  const dateFmt = useMemo(
-    () =>
-      new Intl.DateTimeFormat(dict.branches.dateLocale, {
-        day: "2-digit",
-        month: "long",
-        year: "numeric",
-        hour: "2-digit",
-        minute: "2-digit",
-      }),
-    [dict.branches.dateLocale]
-  );
 
   const retryLabel = d.retry;
 
@@ -211,17 +174,6 @@ export function BranchDetailBoard({
         ) : (
           <OrdersPanel dict={dict} orders={orders} />
         );
-      case "account":
-        return errors.access ? (
-          <SectionError message={d.accessError} retryLabel={retryLabel} />
-        ) : (
-          <AccountPanel
-            dict={dict}
-            branch={branch}
-            hasAccount={accountHasUser}
-            canManageAccount={canAdjustCash}
-          />
-        );
       case "attendance":
         return errors.attendance ? (
           <SectionError message={d.attendanceError} retryLabel={retryLabel} />
@@ -238,7 +190,7 @@ export function BranchDetailBoard({
         return errors.counter ? (
           <SectionError message={dict.counters.countersError} retryLabel={retryLabel} />
         ) : (
-          <CounterPanel dict={dict} counter={counter} canManage={canAdjustCash} />
+          <CounterPanel dict={dict} counter={counter} canManage={canManageCounter} />
         );
       default:
         return null;
@@ -268,80 +220,31 @@ export function BranchDetailBoard({
         </div>
       </div>
 
-      {/* Quick stats - only employees and services */}
-      <div className="grid grid-cols-2 gap-3">
-        <StatCard
-          icon={<Users className="size-4" />}
-          label={d.tabEmployees}
-          value={
-            errors.employees ? "—" : String(employees.length)
-          }
-          tone="info"
-          error={errors.employees}
-        />
-        <StatCard
-          icon={<ClipboardList className="size-4" />}
-          label={d.tabServices}
-          value={
-            errors.services ? "—" : String(liveServices)
-          }
-          tone="success"
-          error={errors.services}
-        />
-      </div>
+      {/* Quick stats — only on the team and catalog tabs they summarize. */}
+      {activeTab === "employees" || activeTab === "services" ? (
+        <div className="grid grid-cols-2 gap-3">
+          <StatCard
+            icon={<Users className="size-4" />}
+            label={d.tabEmployees}
+            value={
+              errors.employees ? "—" : String(employees.length)
+            }
+            tone="info"
+            error={errors.employees}
+          />
+          <StatCard
+            icon={<ClipboardList className="size-4" />}
+            label={d.tabServices}
+            value={
+              errors.services ? "—" : String(liveServices)
+            }
+            tone="success"
+            error={errors.services}
+          />
+        </div>
+      ) : null}
 
-      {/* Tabs as Select Dropdown for Mobile */}
-      <div className="w-full sm:hidden mb-4">
-        <TabSelect
-          value={activeTab}
-          onValueChange={setActiveTab}
-          tabs={tabOptions}
-        />
-      </div>
-
-      {/* Desktop Tabs */}
-      <div className="hidden sm:block">
-        <Tabs defaultValue={activeTab} onValueChange={setActiveTab}>
-          <TabsList className="w-full overflow-x-auto sm:w-auto">
-            <TabsTrigger value="cash" className="shrink-0">
-              {d.tabCash}
-            </TabsTrigger>
-            {expensesEnabled ? (
-              <TabsTrigger value="expenses" className="shrink-0">
-                {d.tabExpenses}
-              </TabsTrigger>
-            ) : null}
-            {productsEnabled ? (
-              <>
-                <TabsTrigger value="products" className="shrink-0">
-                  {d.tabProducts ?? "Products"}
-                </TabsTrigger>
-                <TabsTrigger value="productSales" className="shrink-0">
-                  Product Sales
-                </TabsTrigger>
-              </>
-            ) : null}
-            <TabsTrigger value="employees" className="shrink-0">
-              {d.tabEmployees}
-            </TabsTrigger>
-            <TabsTrigger value="services" className="shrink-0">
-              {d.tabServices}
-            </TabsTrigger>
-            <TabsTrigger value="orders" className="shrink-0">
-              {d.tabOrders}
-            </TabsTrigger>
-            <TabsTrigger value="counter" className="shrink-0">
-              {d.tabCounters}
-            </TabsTrigger>
-            <TabsTrigger value="account" className="shrink-0">
-              {d.tabAccount}
-            </TabsTrigger>
-            <TabsTrigger value="attendance" className="shrink-0">
-              {d.tabAttendance}
-            </TabsTrigger>
-          </TabsList>
-        </Tabs>
-      </div>
+      {/* Branch sections are navigated from the admin sidebar / mobile menu. */}
 
       {/* Tab Content */}
       {renderTabContent()}

@@ -1,15 +1,12 @@
 "use client";
 
-import { Lock, SlidersHorizontal } from "lucide-react";
-import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
-import { toast } from "sonner";
+import { ArrowRight, CheckCircle2, Lock, SlidersHorizontal, XCircle } from "lucide-react";
+import Link from "next/link";
 
-import { setMyFeatureAction } from "@/actions/features";
 import { FeatureIcon } from "@/components/features/feature-icon";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Switch } from "@/components/ui/switch";
 import { FEATURE_KEYS } from "@/lib/features";
 import type { Dict } from "@/lib/i18n/dictionaries";
 
@@ -26,41 +23,8 @@ export function FeaturesBoard({
   enabled: string[];
   configured: boolean;
 }) {
-  const router = useRouter();
-  const [pending, startTransition] = useTransition();
-  const [localEnabled, setLocalEnabled] = useState<Set<string>>(
-    () => new Set(enabled)
-  );
-
   const planFeatureSet = new Set(planFeatures);
-
-  function toggle(featureKey: string, nextEnabled: boolean) {
-    setLocalEnabled((current) => {
-      const next = new Set(current);
-      if (nextEnabled) next.add(featureKey);
-      else next.delete(featureKey);
-      return next;
-    });
-
-    startTransition(async () => {
-      const result = await setMyFeatureAction({
-        featureKey,
-        enabled: nextEnabled,
-      });
-      if (!result.ok) {
-        toast.error(result.error);
-        setLocalEnabled((current) => {
-          const next = new Set(current);
-          if (nextEnabled) next.delete(featureKey);
-          else next.add(featureKey);
-          return next;
-        });
-        return;
-      }
-      toast.success(dict.features.saveSuccess);
-      router.refresh();
-    });
-  }
+  const enabledFeatureSet = new Set(enabled);
 
   return (
     <div className="grid gap-5">
@@ -73,10 +37,21 @@ export function FeaturesBoard({
             {dict.features.description}
           </p>
         </div>
-        <Badge variant={planName ? "success" : "secondary"} className="gap-1.5">
-          <SlidersHorizontal className="size-3.5" />
-          {dict.features.plan}: {planName ?? dict.features.noPlan}
-        </Badge>
+        <div className="flex flex-wrap items-center gap-2">
+          <Badge
+            variant={planName ? "success" : "secondary"}
+            className="gap-1.5"
+          >
+            <SlidersHorizontal className="size-3.5" />
+            {dict.features.plan}: {planName ?? dict.features.noPlan}
+          </Badge>
+          <Button asChild>
+            <Link href="/admin/upgrade">
+              {dict.features.upgradeCta}
+              <ArrowRight className="size-4 rtl:rotate-180" />
+            </Link>
+          </Button>
+        </div>
       </div>
 
       {!configured ? (
@@ -96,11 +71,11 @@ export function FeaturesBoard({
           {FEATURE_KEYS.map((key) => {
             const meta = dict.features.catalog[key];
             const included = planFeatureSet.has(key);
-            const isEnabled = included && localEnabled.has(key);
+            const isEnabled = included && enabledFeatureSet.has(key);
             return (
               <div
                 key={key}
-                className="flex items-center justify-between gap-3 rounded-xl border p-3"
+                className="flex flex-wrap items-center justify-between gap-3 rounded-xl border p-3"
               >
                 <div className="flex items-start gap-3">
                   <span className="bg-muted grid size-9 shrink-0 place-items-center rounded-lg">
@@ -109,16 +84,6 @@ export function FeaturesBoard({
                   <div className="grid gap-0.5">
                     <span className="flex flex-wrap items-center gap-2 text-sm font-medium">
                       {meta.label}
-                      {included ? (
-                        <Badge variant="secondary" className="text-[10px]">
-                          {dict.features.included}
-                        </Badge>
-                      ) : (
-                        <Badge variant="outline" className="gap-1 text-[10px]">
-                          <Lock className="size-3" />
-                          {dict.features.notIncluded}
-                        </Badge>
-                      )}
                     </span>
                     <span className="text-muted-foreground text-xs">
                       {meta.description}
@@ -127,14 +92,40 @@ export function FeaturesBoard({
                       <span className="text-muted-foreground text-xs">
                         {dict.features.upgradeHint}
                       </span>
+                    ) : !isEnabled ? (
+                      <span className="text-muted-foreground text-xs">
+                        {dict.features.disabledHint}
+                      </span>
                     ) : null}
                   </div>
                 </div>
-                <Switch
-                  checked={isEnabled}
-                  disabled={!configured || !included || pending}
-                  onCheckedChange={(checked) => toggle(key, checked)}
-                />
+
+                <div className="flex items-center gap-2">
+                  {isEnabled ? (
+                    <Badge variant="success" className="gap-1 text-[10px]">
+                      <CheckCircle2 className="size-3" />
+                      {dict.features.available}
+                    </Badge>
+                  ) : (
+                    <Badge variant="outline" className="gap-1 text-[10px]">
+                      {included ? (
+                        <XCircle className="size-3" />
+                      ) : (
+                        <Lock className="size-3" />
+                      )}
+                      {included
+                        ? dict.features.disabled
+                        : dict.features.unavailable}
+                    </Badge>
+                  )}
+                  {!included ? (
+                    <Button asChild size="sm" variant="outline">
+                      <Link href="/admin/upgrade">
+                        {dict.features.upgradeCta}
+                      </Link>
+                    </Button>
+                  ) : null}
+                </div>
               </div>
             );
           })}
