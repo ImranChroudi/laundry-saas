@@ -259,6 +259,11 @@ export type OrderListItem = {
   delivery: boolean;
   delivery_price: number;
   delivery_address: string | null;
+  pickup_address: string | null;
+  pickup_lat: number | null;
+  pickup_lng: number | null;
+  delivery_lat: number | null;
+  delivery_lng: number | null;
   pickup_at: string | null;
   source: string;
   customer_note: string | null;

@@ -159,6 +159,13 @@ export async function createOnlineOrderAction(
     }
   }
 
+  // Coordinates are optional and only trusted as display hints. A pair is
+  // stored only when both numbers are present.
+  const coords = (lat: number | null | undefined, lng: number | null | undefined) =>
+    lat != null && lng != null ? { lat, lng } : null;
+  const pickupCoords = coords(parsed.data.pickupLat, parsed.data.pickupLng);
+  const deliveryCoords = coords(parsed.data.deliveryLat, parsed.data.deliveryLng);
+
   const lines = [...quantities.entries()].map(([serviceId, quantity]) => {
     const service = servicesById.get(serviceId)!;
     return {
@@ -258,6 +265,13 @@ export async function createOnlineOrderAction(
       delivery_address: isDelivery
         ? parsed.data.deliveryAddress?.trim() || null
         : null,
+      pickup_address: isDelivery
+        ? parsed.data.pickupAddress?.trim() || null
+        : null,
+      pickup_lat: isDelivery ? pickupCoords?.lat ?? null : null,
+      pickup_lng: isDelivery ? pickupCoords?.lng ?? null : null,
+      delivery_lat: isDelivery ? deliveryCoords?.lat ?? null : null,
+      delivery_lng: isDelivery ? deliveryCoords?.lng ?? null : null,
       ...(pickupAt ? { pickup_at: pickupAt } : {}),
       subtotal,
       total_price: total,

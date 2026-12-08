@@ -61,6 +61,9 @@ export default async function StoreOrderPage({
           <OnlineOrderForm
             dict={dict}
             slug={store.slug}
+            storeName={store.name}
+            storeAddress={[store.address, store.city].filter(Boolean).join(", ")}
+            whatsapp={store.whatsapp || store.phone}
             services={services}
             offersDelivery={store.offersDelivery}
             deliveryFee={store.deliveryFee}

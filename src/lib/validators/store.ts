@@ -17,6 +17,10 @@ const optionalUrl = (message: string) =>
 const optionalText = (max: number) =>
   z.string().trim().max(max).optional().nullable();
 
+/** Browser Geolocation coordinates are optional and only sent when captured. */
+const latitude = z.number().min(-90).max(90).optional().nullable();
+const longitude = z.number().min(-180).max(180).optional().nullable();
+
 /** Admin store settings form. */
 export function storeSettingsSchema(dict: Dict) {
   return z.object({
@@ -64,7 +68,12 @@ export function onlineOrderSchema(dict: Dict) {
         o.phoneInvalid
       ),
     fulfillment: z.enum(["pickup", "delivery"]),
+    pickupAddress: optionalText(500),
     deliveryAddress: optionalText(500),
+    pickupLat: latitude,
+    pickupLng: longitude,
+    deliveryLat: latitude,
+    deliveryLng: longitude,
     pickupAt: optionalText(40),
     note: optionalText(1000),
     items: z

@@ -2,7 +2,11 @@
 
 import {
   CheckCircle2,
+  ExternalLink,
   Loader2,
+  LocateFixed,
+  MapPin,
+  MessageCircle,
   Minus,
   Plus,
   ShoppingBag,
@@ -13,6 +17,7 @@ import { useMemo, useState, useTransition } from "react";
 import { toast } from "sonner";
 
 import { createOnlineOrderAction } from "@/actions/store";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -24,6 +29,8 @@ import type { Dict } from "@/lib/i18n/dictionaries";
 import type { StoreService } from "@/lib/store";
 
 type Fulfillment = "pickup" | "delivery";
+type Coords = { lat: number; lng: number };
+type LocationTarget = "pickup" | "delivery";
 
 function todayInput() {
   const now = new Date();
@@ -31,9 +38,16 @@ function todayInput() {
   return new Date(now.getTime() - offset * 60_000).toISOString().slice(0, 10);
 }
 
+function mapsUrl(coords: Coords) {
+  return `https://maps.google.com/?q=${coords.lat},${coords.lng}`;
+}
+
 export function OnlineOrderForm({
   dict,
   slug,
+  storeName,
+  storeAddress,
+  whatsapp,
   services,
   offersDelivery,
   deliveryFee,
@@ -41,6 +55,9 @@ export function OnlineOrderForm({
 }: {
   dict: Dict;
   slug: string;
+  storeName: string;
+  storeAddress: string;
+  whatsapp: string | null;
   services: StoreService[];
   offersDelivery: boolean;
   deliveryFee: number;
@@ -53,7 +70,11 @@ export function OnlineOrderForm({
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [fulfillment, setFulfillment] = useState<Fulfillment>("pickup");
+  const [pickupAddress, setPickupAddress] = useState("");
   const [address, setAddress] = useState("");
+  const [pickupCoords, setPickupCoords] = useState<Coords | null>(null);
+  const [deliveryCoords, setDeliveryCoords] = useState<Coords | null>(null);
+  const [locating, setLocating] = useState<LocationTarget | null>(null);
   const [pickupDate, setPickupDate] = useState("");
   const [note, setNote] = useState("");
   const [success, setSuccess] = useState<{
@@ -89,27 +110,58 @@ export function OnlineOrderForm({
     });
   }
 
-  function submit() {
+  function validate(): boolean {
     if (!name.trim() || name.trim().length < 2) {
       toast.error(o.nameRequired);
-      return;
+      return false;
     }
     if (phone.replace(/\D/g, "").length < 10) {
       toast.error(o.phoneInvalid);
-      return;
+      return false;
     }
     if (selected.length === 0) {
       toast.error(o.itemsRequired);
-      return;
+      return false;
     }
     if (fulfillment === "delivery" && !address.trim()) {
       toast.error(o.addressRequired);
-      return;
+      return false;
     }
     if (belowMinimum) {
       toast.error(o.minOrderError);
+      return false;
+    }
+    return true;
+  }
+
+  function locate(target: LocationTarget) {
+    if (!navigator.geolocation) {
+      toast.error(o.locationNotSupported);
       return;
     }
+
+    setLocating(target);
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        const coords = {
+          lat: position.coords.latitude,
+          lng: position.coords.longitude,
+        };
+        if (target === "pickup") setPickupCoords(coords);
+        else setDeliveryCoords(coords);
+        setLocating(null);
+        toast.success(o.locationCaptured);
+      },
+      () => {
+        setLocating(null);
+        toast.error(o.locationError);
+      },
+      { enableHighAccuracy: true, timeout: 12_000, maximumAge: 0 }
+    );
+  }
+
+  function submit() {
+    if (!validate()) return;
 
     startTransition(async () => {
       const result = await createOnlineOrderAction({
@@ -117,7 +169,12 @@ export function OnlineOrderForm({
         customerName: name,
         customerPhone: phone,
         fulfillment,
+        pickupAddress: fulfillment === "delivery" ? pickupAddress : null,
         deliveryAddress: fulfillment === "delivery" ? address : null,
+        pickupLat: fulfillment === "delivery" ? pickupCoords?.lat : null,
+        pickupLng: fulfillment === "delivery" ? pickupCoords?.lng : null,
+        deliveryLat: fulfillment === "delivery" ? deliveryCoords?.lat : null,
+        deliveryLng: fulfillment === "delivery" ? deliveryCoords?.lng : null,
         pickupAt: pickupDate
           ? new Date(`${pickupDate}T12:00:00`).toISOString()
           : null,
@@ -139,6 +196,69 @@ export function OnlineOrderForm({
       });
       window.scrollTo({ top: 0, behavior: "smooth" });
     });
+  }
+
+  function buildWhatsAppMessage(): string {
+    const lines: string[] = [
+      `${o.whatsappIntro} — ${storeName}`,
+      "",
+      `${o.name}: ${name.trim()}`,
+      `${o.phone}: ${phone.trim()}`,
+      "",
+      `${o.items}:`,
+      ...selected.map(
+        (item) =>
+          `• ${item.service.name} × ${item.quantity} = ${formatMoney(
+            dict,
+            item.service.price * item.quantity
+          )}`
+      ),
+      "",
+      `${o.total}: ${formatMoney(dict, total)}`,
+      `${o.fulfillment}: ${
+        fulfillment === "delivery" ? o.delivery : o.pickup
+      }`,
+    ];
+
+    if (fulfillment === "delivery") {
+      if (pickupAddress.trim()) {
+        lines.push(`${o.pickupAddress}: ${pickupAddress.trim()}`);
+        if (pickupCoords) lines.push(`📍 ${mapsUrl(pickupCoords)}`);
+      }
+      lines.push(`${o.address}: ${address.trim()}`);
+      if (deliveryCoords) lines.push(`📍 ${mapsUrl(deliveryCoords)}`);
+    }
+
+    if (pickupDate) lines.push(`${o.pickupDate}: ${pickupDate}`);
+    if (note.trim()) lines.push(`${o.notes}: ${note.trim()}`);
+
+    return lines.join("\n");
+  }
+
+  function sendWhatsApp() {
+    if (!validate()) return;
+    if (!whatsapp) {
+      toast.error(o.whatsappUnavailable);
+      return;
+    }
+
+    let digits = whatsapp.replace(/\D/g, "");
+    if (digits.startsWith("0")) digits = `212${digits.slice(1)}`;
+    const url = `https://wa.me/${digits}?text=${encodeURIComponent(
+      buildWhatsAppMessage()
+    )}`;
+    window.open(url, "_blank", "noopener,noreferrer");
+  }
+
+  function resetForm() {
+    setSuccess(null);
+    setQuantities({});
+    setNote("");
+    setPickupDate("");
+    setPickupAddress("");
+    setAddress("");
+    setPickupCoords(null);
+    setDeliveryCoords(null);
   }
 
   if (success) {
@@ -173,16 +293,7 @@ export function OnlineOrderForm({
                 {o.trackNow}
               </Link>
             </Button>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => {
-                setSuccess(null);
-                setQuantities({});
-                setNote("");
-                setPickupDate("");
-              }}
-            >
+            <Button type="button" variant="outline" onClick={resetForm}>
               {o.newOrder}
             </Button>
           </div>
@@ -332,17 +443,57 @@ export function OnlineOrderForm({
               ) : null}
             </div>
 
+            {fulfillment === "pickup" && storeAddress ? (
+              <div className="bg-muted/40 flex items-start gap-2 rounded-xl p-3 text-sm">
+                <MapPin className="text-primary mt-0.5 size-4 shrink-0" />
+                <span>{storeAddress}</span>
+              </div>
+            ) : null}
+
             {fulfillment === "delivery" ? (
-              <div className="grid gap-1.5">
-                <Label htmlFor="online-address">{o.address}</Label>
-                <Textarea
-                  id="online-address"
-                  value={address}
-                  onChange={(event) => setAddress(event.target.value)}
-                  placeholder={o.addressPlaceholder}
-                  rows={2}
-                  maxLength={500}
-                />
+              <div className="grid gap-5 rounded-xl border p-3">
+                <div className="grid gap-1.5">
+                  <Label htmlFor="online-pickup-address">
+                    {o.pickupAddress}
+                  </Label>
+                  <Textarea
+                    id="online-pickup-address"
+                    value={pickupAddress}
+                    onChange={(event) => setPickupAddress(event.target.value)}
+                    placeholder={o.pickupAddressPlaceholder}
+                    rows={2}
+                    maxLength={500}
+                  />
+                  <p className="text-muted-foreground text-xs">
+                    {o.pickupAddressHint}
+                  </p>
+                  <LocationRow
+                    dict={dict}
+                    locating={locating}
+                    target="pickup"
+                    coords={pickupCoords}
+                    onLocate={() => locate("pickup")}
+                  />
+                </div>
+
+                <div className="grid gap-1.5 border-t pt-4">
+                  <Label htmlFor="online-address">{o.address}</Label>
+                  <Textarea
+                    id="online-address"
+                    value={address}
+                    onChange={(event) => setAddress(event.target.value)}
+                    placeholder={o.addressPlaceholder}
+                    rows={2}
+                    maxLength={500}
+                  />
+                  <LocationRow
+                    dict={dict}
+                    locating={locating}
+                    target="delivery"
+                    coords={deliveryCoords}
+                    onLocate={() => locate("delivery")}
+                  />
+                </div>
               </div>
             ) : null}
 
@@ -443,9 +594,81 @@ export function OnlineOrderForm({
               )}
               {pending ? o.submitting : o.submit}
             </Button>
+
+            {whatsapp ? (
+              <div className="grid gap-1.5">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={sendWhatsApp}
+                  disabled={pending}
+                  className="w-full border-success/40 text-success hover:bg-success/10 hover:text-success"
+                >
+                  <MessageCircle className="size-4" />
+                  {o.whatsappSend}
+                </Button>
+                <p className="text-muted-foreground text-center text-xs">
+                  {o.whatsappHint}
+                </p>
+              </div>
+            ) : null}
           </CardContent>
         </Card>
       </div>
+    </div>
+  );
+}
+
+function LocationRow({
+  dict,
+  locating,
+  target,
+  coords,
+  onLocate,
+}: {
+  dict: Dict;
+  locating: LocationTarget | null;
+  target: LocationTarget;
+  coords: Coords | null;
+  onLocate: () => void;
+}) {
+  const o = dict.store.public.order;
+  const busy = locating === target;
+
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        onClick={onLocate}
+        disabled={locating !== null}
+      >
+        {busy ? (
+          <Loader2 className="size-4 animate-spin" />
+        ) : (
+          <LocateFixed className="size-4" />
+        )}
+        {busy ? o.locating : o.useMyLocation}
+      </Button>
+
+      {coords ? (
+        <>
+          <Badge variant="success" className="gap-1">
+            <MapPin className="size-3" />
+            {o.locationCaptured}
+          </Badge>
+          <a
+            href={mapsUrl(coords)}
+            target="_blank"
+            rel="noreferrer"
+            className="text-primary inline-flex items-center gap-1 text-xs font-medium hover:underline"
+          >
+            {o.viewOnMap}
+            <ExternalLink className="size-3" />
+          </a>
+        </>
+      ) : null}
     </div>
   );
 }

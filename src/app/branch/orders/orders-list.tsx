@@ -15,6 +15,8 @@ import {
   MessageCircle,
   Smartphone,
   Globe,
+  MapPin,
+  ExternalLink,
   CalendarDays,
   Truck,
   ShoppingBag,
@@ -105,6 +107,11 @@ function orderIsFinished(status: string) {
 
 function regularizePhone(phone: string): string {
   return phone.replace(/\s+/g, "").replace(/^\+/, "");
+}
+
+function mapsUrl(lat: number | null, lng: number | null): string | null {
+  if (lat == null || lng == null) return null;
+  return `https://maps.google.com/?q=${lat},${lng}`;
 }
 
 function formatDateTime(dict: Dict, iso: string | null): string {
@@ -1514,15 +1521,61 @@ function OrderDetailContent({
         </div>
       </div>
 
-      {order.delivery && order.delivery_address ? (
-        <div className="flex items-start gap-2 rounded-xl border p-3 text-sm">
-          <Truck className="text-muted-foreground mt-0.5 size-4 shrink-0" />
-          <div className="min-w-0">
-            <p className="font-medium">{o.deliveryInfo}</p>
-            <p className="text-muted-foreground truncate">
-              {order.delivery_address}
-            </p>
-          </div>
+      {order.delivery && (order.pickup_address || order.delivery_address) ? (
+        <div className="grid gap-2 rounded-xl border p-3 text-sm">
+          {order.pickup_address ? (
+            <div className="flex items-start gap-2">
+              <Truck className="text-muted-foreground mt-0.5 size-4 shrink-0" />
+              <div className="min-w-0">
+                <p className="font-medium">{o.pickupLocation}</p>
+                <p className="text-muted-foreground break-words">
+                  {order.pickup_address}
+                </p>
+                {(() => {
+                  const url = mapsUrl(order.pickup_lat, order.pickup_lng);
+                  return url ? (
+                    <a
+                      href={url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="text-primary inline-flex items-center gap-1 text-xs font-medium hover:underline"
+                    >
+                      <MapPin className="size-3" />
+                      {o.viewOnMap}
+                      <ExternalLink className="size-3" />
+                    </a>
+                  ) : null;
+                })()}
+              </div>
+            </div>
+          ) : null}
+
+          {order.delivery_address ? (
+            <div className="flex items-start gap-2">
+              <MapPin className="text-muted-foreground mt-0.5 size-4 shrink-0" />
+              <div className="min-w-0">
+                <p className="font-medium">{o.deliveryInfo}</p>
+                <p className="text-muted-foreground break-words">
+                  {order.delivery_address}
+                </p>
+                {(() => {
+                  const url = mapsUrl(order.delivery_lat, order.delivery_lng);
+                  return url ? (
+                    <a
+                      href={url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="text-primary inline-flex items-center gap-1 text-xs font-medium hover:underline"
+                    >
+                      <MapPin className="size-3" />
+                      {o.viewOnMap}
+                      <ExternalLink className="size-3" />
+                    </a>
+                  ) : null;
+                })()}
+              </div>
+            </div>
+          ) : null}
         </div>
       ) : null}
 
