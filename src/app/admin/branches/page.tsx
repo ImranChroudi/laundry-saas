@@ -18,11 +18,7 @@ export default async function BranchesPage() {
   const supabase = await createClient();
   const scope = session.access.branchScope;
 
-  let query = supabase
-    .from("branches")
-    .select(
-      "id, name, email, phone, is_active, is_deleted, deleted_at, last_login, last_logout, created_at, updated_at, cash_balance, timezone"
-    );
+  let query = supabase.from("branches").select("*");
 
   if (!scope.isGlobal) {
     query = query.in(

@@ -10,6 +10,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createServiceClient } from "@/lib/supabase/service";
 import {
   adjustCashSchema,
+  catalogVisibilitySchema,
   employeeIdSchema,
   employeeSchema,
   productIdSchema,
@@ -158,6 +159,7 @@ export async function upsertProductAction(
     price: parsed.data.price,
     quantity: parsed.data.quantity,
     photo_url: parsed.data.photo_url || null,
+    show_in_store: parsed.data.show_in_store,
   });
 
   if (error) {
@@ -190,6 +192,7 @@ export async function updateProductAction(
       price: parsed.data.price,
       quantity: parsed.data.quantity,
       photo_url: parsed.data.photo_url || null,
+      show_in_store: parsed.data.show_in_store,
     })
     .eq("id", parsed.data.id)
     .eq("branch_id", parsed.data.branch_id);
@@ -377,6 +380,8 @@ export async function upsertServiceAction(
     serial_number: parsed.data.has_serial
       ? parsed.data.serial_number?.trim() || null
       : null,
+    image_url: parsed.data.image_url || null,
+    show_in_store: parsed.data.show_in_store,
   });
 
   if (error) return { ok: false, error: dict.branchDetail.genericError };
@@ -407,6 +412,8 @@ export async function updateServiceAction(
       serial_number: parsed.data.has_serial
         ? parsed.data.serial_number?.trim() || null
         : null,
+      image_url: parsed.data.image_url || null,
+      show_in_store: parsed.data.show_in_store,
     })
     .eq("id", parsed.data.id)
     .eq("branch_id", parsed.data.branch_id);
@@ -461,6 +468,50 @@ export async function restoreServiceAction(
 
   refreshBranch(parsed.data.branch_id);
   return { ok: true };
+}
+
+// ── Storefront visibility (bulk) ────────────────────────────────────────────
+
+async function setCatalogVisibility(
+  table: "products" | "services",
+  input: unknown
+): Promise<BranchActionResult> {
+  const dict = await getDict();
+  const auth = await checkAdmin();
+  if (!auth.ok) return auth;
+
+  const parsed = catalogVisibilitySchema().safeParse(input);
+  if (!parsed.success) {
+    return { ok: false, error: dict.branchDetail.genericError };
+  }
+
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from(table)
+    .update({ show_in_store: parsed.data.visible })
+    .in("id", parsed.data.ids);
+
+  if (error) {
+    console.error(`[${table}] visibility update failed`, error);
+    return { ok: false, error: dict.branchDetail.genericError };
+  }
+
+  revalidatePath("/admin/products");
+  revalidatePath("/admin/services");
+  revalidatePath("/admin/branches");
+  return { ok: true };
+}
+
+export async function setProductsStoreVisibilityAction(
+  input: unknown
+): Promise<BranchActionResult> {
+  return setCatalogVisibility("products", input);
+}
+
+export async function setServicesStoreVisibilityAction(
+  input: unknown
+): Promise<BranchActionResult> {
+  return setCatalogVisibility("services", input);
 }
 
 // ── Cash adjustments (Super Admin or branch Admin) ─────────────────────────────────

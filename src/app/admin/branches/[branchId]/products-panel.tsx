@@ -1,12 +1,22 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Pencil, Plus, Trash2, Upload, TriangleAlert } from "lucide-react";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import {
+  Eye,
+  EyeOff,
+  Pencil,
+  Plus,
+  Trash2,
+  Upload,
+  TriangleAlert,
+} from "lucide-react";
+import { useRouter } from "next/navigation";
+import { useEffect, useMemo, useState, useTransition, type ReactNode } from "react";
 import { type DefaultValues, type UseFormReturn } from "react-hook-form";
 import { toast } from "sonner";
 
 import {
+  setProductsStoreVisibilityAction,
   softDeleteProductAction,
   updateProductAction,
   upsertProductAction,
@@ -26,6 +36,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { Switch } from "@/components/ui/switch";
 import { formatMoney } from "@/lib/format";
 import { resizeImage } from "@/lib/image";
 import { isLowStock } from "@/lib/inventory";
@@ -35,7 +46,6 @@ import {
   productSchema,
   type ProductValues,
 } from "@/lib/validators/branch-operations";
-
 import { ConfirmDelete } from "./confirm-delete";
 import { CrudPanel } from "./crud-panel";
 import { RowFormDialog } from "./row-form-dialog";
@@ -68,6 +78,8 @@ export function ProductsPanel({
   const [editing, setEditing] = useState<ProductRow | null>(null);
   const [toDelete, setToDelete] = useState<ProductRow | null>(null);
   const [uploading, setUploading] = useState(false);
+  const router = useRouter();
+  const [visibilityPending, startVisibility] = useTransition();
 
   const multiBranch = !!branches && branches.length > 0;
   const branchNames = useMemo(
@@ -107,6 +119,7 @@ export function ProductsPanel({
             price: editing.price,
             quantity: editing.quantity,
             photo_url: editing.photo_url ?? "",
+            show_in_store: editing.show_in_store,
           }
         : {
             branch_id: defaultBranchId,
@@ -114,6 +127,7 @@ export function ProductsPanel({
             price: undefined,
             quantity: 0,
             photo_url: "",
+            show_in_store: false,
           },
     [editing, defaultBranchId]
   );
@@ -142,6 +156,19 @@ export function ProductsPanel({
     } finally {
       setUploading(false);
     }
+  }
+
+  function applyVisibility(ids: string[], visible: boolean) {
+    if (ids.length === 0) return;
+    startVisibility(async () => {
+      const result = await setProductsStoreVisibilityAction({ ids, visible });
+      if (!result.ok) {
+        toast.error(result.error);
+        return;
+      }
+      toast.success(dict.branchDetail.storeVisibilityUpdated);
+      router.refresh();
+    });
   }
 
   return (
@@ -179,6 +206,22 @@ export function ProductsPanel({
                   {dict.branchDetail.lowStockFilter}
                 </Button>
               ) : null}
+              <Button
+                variant="outline"
+                disabled={visibilityPending || rows.length === 0}
+                onClick={() => applyVisibility(rows.map((p) => p.id), true)}
+              >
+                <Eye />
+                {dict.branchDetail.showAllInStore}
+              </Button>
+              <Button
+                variant="outline"
+                disabled={visibilityPending || rows.length === 0}
+                onClick={() => applyVisibility(rows.map((p) => p.id), false)}
+              >
+                <EyeOff />
+                {dict.branchDetail.hideAllInStore}
+              </Button>
               <Button
                 onClick={() => {
                   setEditing(null);
@@ -221,6 +264,7 @@ export function ProductsPanel({
                 ) : null}
                 <TableHead>{dict.branchDetail.price}</TableHead>
                 <TableHead>{dict.orders.quantity}</TableHead>
+                <TableHead>{dict.branchDetail.storeVisibility}</TableHead>
                 <TableHead className="text-end">{dict.branches.actions}</TableHead>
               </TableRow>
             </TableHeader>
@@ -258,6 +302,23 @@ export function ProductsPanel({
                         {dict.branchDetail.lowStock}
                       </Badge>
                     ) : null}
+                  </TableCell>
+                  <TableCell>
+                    <button
+                      type="button"
+                      disabled={visibilityPending}
+                      onClick={() => applyVisibility([p.id], !p.show_in_store)}
+                      className="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors hover:bg-muted disabled:opacity-50"
+                    >
+                      {p.show_in_store ? (
+                        <Eye className="text-success size-3.5" />
+                      ) : (
+                        <EyeOff className="text-muted-foreground size-3.5" />
+                      )}
+                      {p.show_in_store
+                        ? dict.branchDetail.visibleInStore
+                        : dict.branchDetail.hiddenFromStore}
+                    </button>
                   </TableCell>
                   <TableCell className="text-end">
                     <Button
@@ -389,6 +450,21 @@ function ProductFormFields({
         <Input
           type="number"
           {...form.register("quantity", { valueAsNumber: true })}
+        />
+      </div>
+      <div className="flex items-center justify-between gap-3 rounded-lg border p-3">
+        <div className="space-y-0.5">
+          <p className="text-sm font-medium">{dict.branchDetail.showInStore}</p>
+          <p className="text-muted-foreground text-xs">
+            {dict.branchDetail.showInStoreHint}
+          </p>
+        </div>
+        <Switch
+          checked={form.watch("show_in_store")}
+          onCheckedChange={(checked) =>
+            form.setValue("show_in_store", checked, { shouldDirty: true })
+          }
+          aria-label={dict.branchDetail.showInStore}
         />
       </div>
       <div className="grid gap-2">

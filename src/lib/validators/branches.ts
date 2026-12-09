@@ -23,6 +23,22 @@ const branchFields = (dict: Dict) =>
       .min(1, dict.validation.emailRequired)
       .email(dict.validation.emailInvalid),
     phone: phone(dict),
+    address: z
+      .string()
+      .trim()
+      .max(300, dict.branches.addressMax)
+      .optional()
+      .or(z.literal("")),
+    mapUrl: z
+      .string()
+      .trim()
+      .max(1000, dict.branches.mapUrlMax)
+      .optional()
+      .or(z.literal(""))
+      .refine(
+        (value) => !value || /^https?:\/\//i.test(value),
+        dict.branches.mapUrlInvalid
+      ),
   });
 
 /** Clerk's password policy used for branch logins. */
@@ -46,6 +62,8 @@ export type CreateBranchInput = {
   email: string;
   phone: string | null;
   password: string;
+  address: string | null;
+  mapUrl: string | null;
 };
 
 export function updateBranchSchema(dict: Dict) {
@@ -72,6 +90,15 @@ export function branchFormSchema(dict: Dict) {
         .min(1, dict.validation.emailRequired)
         .email(dict.validation.emailInvalid),
       phone: z.string().trim().max(30, dict.branches.phoneMax),
+      address: z.string().trim().max(300, dict.branches.addressMax),
+      mapUrl: z
+        .string()
+        .trim()
+        .max(1000, dict.branches.mapUrlMax)
+        .refine(
+          (value) => !value || /^https?:\/\//i.test(value),
+          dict.branches.mapUrlInvalid
+        ),
       password: z.string().max(72),
       is_active: z.boolean(),
     })

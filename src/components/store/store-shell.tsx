@@ -1,9 +1,16 @@
 import Link from "next/link";
-import { Clock, MapPin, Phone, Store as StoreIcon } from "lucide-react";
+import {
+  Clock,
+  MapPin,
+  MessageCircle,
+  Phone,
+  Store as StoreIcon,
+} from "lucide-react";
 
 import { LanguageSwitcher } from "@/components/auth/language-switcher";
 import { Button } from "@/components/ui/button";
 import type { Dict, SupportedLang } from "@/lib/i18n/dictionaries";
+import { whatsappNumber } from "@/lib/maps";
 import type { PublicStore } from "@/lib/store";
 
 function telHref(phone: string) {
@@ -11,9 +18,7 @@ function telHref(phone: string) {
 }
 
 function whatsappHref(phone: string) {
-  let digits = phone.replace(/\D/g, "");
-  if (digits.startsWith("0")) digits = `212${digits.slice(1)}`;
-  return `https://wa.me/${digits}`;
+  return `https://wa.me/${whatsappNumber(phone)}`;
 }
 
 export function StoreShell({
@@ -31,6 +36,7 @@ export function StoreShell({
 }) {
   const p = dict.store.public;
   const base = `/store/${store.slug}`;
+  const waNumber = whatsappNumber(store.whatsapp || store.phone);
 
   const links: { href: string; label: string; key: typeof active }[] = [
     { href: base, label: p.home, key: "home" },
@@ -103,6 +109,21 @@ export function StoreShell({
 
       <main className="flex-1">{children}</main>
 
+      {waNumber ? (
+        <a
+          href={`https://wa.me/${waNumber}?text=${encodeURIComponent(
+            `${p.whatsappOrder} — ${store.name}`
+          )}`}
+          target="_blank"
+          rel="noreferrer"
+          className="fixed end-4 bottom-4 z-50 inline-flex items-center gap-2 rounded-full bg-[#25D366] px-4 py-3 text-sm font-semibold text-white shadow-lg shadow-black/20 transition-transform hover:scale-[1.03] sm:end-6 sm:bottom-6"
+          aria-label={p.whatsappOrder}
+        >
+          <MessageCircle className="size-5" />
+          <span className="hidden sm:inline">{p.whatsapp}</span>
+        </a>
+      ) : null}
+
       <footer className="border-border/60 bg-background border-t">
         <div className="mx-auto grid w-full max-w-6xl gap-6 px-4 py-8 sm:grid-cols-3 sm:px-6">
           <div className="grid content-start gap-2">
@@ -144,12 +165,17 @@ export function StoreShell({
                 <Link href={`${base}/track`}>{p.trackOrder}</Link>
               </Button>
               {store.whatsapp || store.phone ? (
-                <Button asChild size="sm" variant="outline">
+                <Button
+                  asChild
+                  size="sm"
+                  className="bg-[#25D366] text-white hover:bg-[#1ebe5b]"
+                >
                   <a
                     href={whatsappHref(store.whatsapp || store.phone!)}
                     target="_blank"
                     rel="noreferrer"
                   >
+                    <MessageCircle className="size-4" />
                     {p.whatsapp}
                   </a>
                 </Button>

@@ -3,6 +3,10 @@ export type DetailBranch = {
   name: string;
   email: string;
   phone: string | null;
+  address: string | null;
+  map_url: string | null;
+  latitude: number | null;
+  longitude: number | null;
   is_active: boolean;
   is_deleted: boolean;
   created_at: string;
@@ -56,6 +60,8 @@ export type ServiceRow = {
   price: number;
   has_serial: boolean;
   serial_number: string | null;
+  image_url: string | null;
+  show_in_store: boolean;
   deleted_at: string | null;
   is_deleted: boolean;
   created_at: string;
@@ -106,6 +112,7 @@ export type ProductRow = {
   price: number;
   quantity: number;
   photo_url: string | null;
+  show_in_store: boolean;
   is_deleted: boolean;
   created_at: string;
   updated_at: string;

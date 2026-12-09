@@ -95,6 +95,3 @@ where id in ('business', 'enterprise')
 --   select column_name from information_schema.columns
 --    where table_name = 'orders' and column_name in ('source', 'customer_note');
 -- ============================================================================
-
-
-alter table orders add column if not exists location text default null  

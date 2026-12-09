@@ -54,9 +54,7 @@ export default async function BranchDetailPage({
   ] = await Promise.all([
     supabase
       .from("branches")
-      .select(
-        "id, name, email, phone, cash_balance, is_active, is_deleted, created_at, updated_at, last_login, last_logout"
-      )
+      .select("*")
       .eq("id", branchId)
       .maybeSingle(),
     supabase
@@ -208,8 +206,6 @@ export default async function BranchDetailPage({
     (row) => row.date === yesterday
   );
 
-  console.log(servicesResult.data)
-
   return (
     <BranchDetailBoard
       dict={dict}
@@ -219,7 +215,19 @@ export default async function BranchDetailPage({
       services={servicesResult?.data ?? []}
       expenses={expensesResult.data ?? []}
       products={productsResult.data ?? []}
-      productSales={(productSalesResult.data ?? []).map((s: any) => ({ ...s, total_price: Number(s.total_price), items: (s.product_sale_items ?? []).map((i: any) => ({ ...i, unit_price: Number(i.unit_price) })) }))}
+      productSales={(productSalesResult.data ?? []).map((sale) => ({
+        id: sale.id,
+        branch_id: sale.branch_id,
+        employee_id: sale.employee_id,
+        total_price: Number(sale.total_price),
+        created_at: sale.created_at,
+        items: (sale.product_sale_items ?? []).map((item) => ({
+          id: item.id,
+          product_name: item.product_name,
+          unit_price: Number(item.unit_price),
+          quantity: item.quantity,
+        })),
+      }))}
       logs={logsResult.data ?? []}
       orders={(ordersResult.data ?? []) as RecentOrderRow[]}
       todayAttendance={todayAttendance}

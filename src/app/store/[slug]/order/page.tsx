@@ -62,7 +62,12 @@ export default async function StoreOrderPage({
             dict={dict}
             slug={store.slug}
             storeName={store.name}
-            storeAddress={[store.address, store.city].filter(Boolean).join(", ")}
+            storeAddress={
+              [store.branchAddress || store.address, store.city]
+                .filter(Boolean)
+                .join(", ")
+            }
+            storeMapUrl={store.branchMapUrl}
             whatsapp={store.whatsapp || store.phone}
             services={services}
             offersDelivery={store.offersDelivery}

@@ -1,7 +1,16 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { CheckCircle2, Pencil, Plus, RotateCcw, Trash2 } from "lucide-react";
+import {
+  CheckCircle2,
+  Eye,
+  EyeOff,
+  Pencil,
+  Plus,
+  RotateCcw,
+  Trash2,
+  Upload,
+} from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useMemo, useState, useTransition, type ReactNode } from "react";
 import { type DefaultValues, type UseFormReturn } from "react-hook-form";
@@ -9,6 +18,7 @@ import { toast } from "sonner";
 
 import {
   restoreServiceAction,
+  setServicesStoreVisibilityAction,
   softDeleteServiceAction,
   updateServiceAction,
   upsertServiceAction,
@@ -46,7 +56,9 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { formatMoney } from "@/lib/format";
+import { resizeImage } from "@/lib/image";
 import type { Dict } from "@/lib/i18n/dictionaries";
+import { createClient } from "@/lib/supabase/client";
 import { replaceTemplate } from "@/lib/template";
 import {
   serviceSchema,
@@ -60,6 +72,11 @@ import type { ServiceRow } from "./types";
 import { usePagedRows } from "./use-paged-rows";
 
 const PAGE_SIZE = 8;
+
+/** Built outside the component so render stays pure (unique upload path). */
+function serviceImagePath(branchId: string, ext: string) {
+  return `${branchId || "misc"}/services/${Date.now()}.${ext}`;
+}
 
 export function ServicesPanel({
   dict,
@@ -81,6 +98,7 @@ export function ServicesPanel({
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<ServiceRow | null>(null);
   const [toDelete, setToDelete] = useState<ServiceRow | null>(null);
+  const [uploading, setUploading] = useState(false);
 
   const multiBranch = !!branches && branches.length > 0;
   const branchNames = useMemo(
@@ -119,6 +137,8 @@ export function ServicesPanel({
             price: editing.price,
             has_serial: editing.has_serial,
             serial_number: editing.serial_number ?? "",
+            image_url: editing.image_url ?? "",
+            show_in_store: editing.show_in_store,
           }
         : {
             branch_id: defaultBranchId,
@@ -126,6 +146,8 @@ export function ServicesPanel({
             price: undefined,
             has_serial: false,
             serial_number: "",
+            image_url: "",
+            show_in_store: true,
           },
     [editing, defaultBranchId],
   );
@@ -143,6 +165,47 @@ export function ServicesPanel({
       toast.success(success);
       router.refresh();
     });
+  }
+
+  function applyVisibility(ids: string[], visible: boolean) {
+    if (ids.length === 0) return;
+    run(
+      () => setServicesStoreVisibilityAction({ ids, visible }),
+      dict.branchDetail.storeVisibilityUpdated,
+    );
+  }
+
+  async function handleUpload(
+    file: File,
+    targetBranchId: string,
+    onChange: (url: string) => void
+  ) {
+    setUploading(true);
+    try {
+      const blob = await resizeImage(file, 800, 0.6);
+      const supabase = createClient();
+      const ext =
+        blob.type === "image/avif"
+          ? "avif"
+          : blob.type === "image/webp"
+            ? "webp"
+            : "jpg";
+      const path = serviceImagePath(targetBranchId, ext);
+      const { error } = await supabase.storage
+        .from("service-photos")
+        .upload(path, blob, { contentType: blob.type, upsert: true });
+      if (error) throw error;
+      const { data } = supabase.storage
+        .from("service-photos")
+        .getPublicUrl(path);
+      onChange(data.publicUrl);
+      toast.success(dict.branchDetail.photoUploaded);
+    } catch (error) {
+      console.error(error);
+      toast.error(dict.branchDetail.uploadFailed);
+    } finally {
+      setUploading(false);
+    }
   }
 
   return (
@@ -177,15 +240,43 @@ export function ServicesPanel({
                 {dict.branchDetail.showDeletedServices}
               </label>
             </div>
-            <Button
-              onClick={() => {
-                setEditing(null);
-                setFormOpen(true);
-              }}
-            >
-              <Plus />
-              {dict.branchDetail.addService}
-            </Button>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                variant="outline"
+                disabled={pending || rows.length === 0}
+                onClick={() =>
+                  applyVisibility(
+                    rows.filter((s) => !s.is_deleted).map((s) => s.id),
+                    true
+                  )
+                }
+              >
+                <Eye />
+                {dict.branchDetail.showAllInStore}
+              </Button>
+              <Button
+                variant="outline"
+                disabled={pending || rows.length === 0}
+                onClick={() =>
+                  applyVisibility(
+                    rows.filter((s) => !s.is_deleted).map((s) => s.id),
+                    false
+                  )
+                }
+              >
+                <EyeOff />
+                {dict.branchDetail.hideAllInStore}
+              </Button>
+              <Button
+                onClick={() => {
+                  setEditing(null);
+                  setFormOpen(true);
+                }}
+              >
+                <Plus />
+                {dict.branchDetail.addService}
+              </Button>
+            </div>
           </div>
         }
         empty={services?.length === 0}
@@ -220,6 +311,7 @@ export function ServicesPanel({
                 ) : null}
                 <TableHead>{dict.branchDetail.price}</TableHead>
                 <TableHead>{dict.branchDetail.serialNumber}</TableHead>
+                <TableHead>{dict.branchDetail.storeVisibility}</TableHead>
                 <TableHead>{dict.branches.status}</TableHead>
                 <TableHead className="text-end">
                   {dict.branches.actions}
@@ -229,7 +321,23 @@ export function ServicesPanel({
             <TableBody>
               {visible.map((s) => (
                 <TableRow key={s.id}>
-                  <TableCell className="font-medium">{s.name}</TableCell>
+                  <TableCell className="font-medium">
+                    <div className="flex items-center gap-2">
+                      {s.image_url ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={s.image_url}
+                          alt={s.name}
+                          className="size-10 rounded-lg border object-cover"
+                        />
+                      ) : (
+                        <span className="bg-muted text-muted-foreground grid size-10 shrink-0 place-items-center rounded-lg">
+                          <CheckCircle2 className="size-4" />
+                        </span>
+                      )}
+                      <span>{s.name}</span>
+                    </div>
+                  </TableCell>
                   {multiBranch ? (
                     <TableCell className="text-muted-foreground text-sm">
                       {branchNames.get(s.branch_id) ?? "—"}
@@ -246,6 +354,23 @@ export function ServicesPanel({
                     ) : (
                       <span className="text-muted-foreground">—</span>
                     )}
+                  </TableCell>
+                  <TableCell>
+                    <button
+                      type="button"
+                      disabled={pending || s.is_deleted}
+                      onClick={() => applyVisibility([s.id], !s.show_in_store)}
+                      className="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors hover:bg-muted disabled:opacity-50"
+                    >
+                      {s.show_in_store ? (
+                        <Eye className="text-success size-3.5" />
+                      ) : (
+                        <EyeOff className="text-muted-foreground size-3.5" />
+                      )}
+                      {s.show_in_store
+                        ? dict.branchDetail.visibleInStore
+                        : dict.branchDetail.hiddenFromStore}
+                    </button>
                   </TableCell>
                   <TableCell>
                     {s.is_deleted ? (
@@ -288,12 +413,39 @@ export function ServicesPanel({
           {visible.map((s) => (
             <div key={s.id} className="rounded-lg border p-4 shadow-sm">
               <div className="flex items-center justify-between gap-2">
-                <span className="font-medium">{s.name}</span>
+                <div className="flex min-w-0 items-center gap-2">
+                  {s.image_url ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={s.image_url}
+                      alt={s.name}
+                      className="size-10 rounded-lg border object-cover"
+                    />
+                  ) : null}
+                  <span className="truncate font-medium">{s.name}</span>
+                </div>
                 {s.is_deleted ? (
                   <Badge variant="destructive">{dict.branches.deleted}</Badge>
                 ) : (
                   <Badge variant="default">{dict.branches.active}</Badge>
                 )}
+              </div>
+              <div className="mt-2">
+                <button
+                  type="button"
+                  disabled={pending || s.is_deleted}
+                  onClick={() => applyVisibility([s.id], !s.show_in_store)}
+                  className="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium disabled:opacity-50"
+                >
+                  {s.show_in_store ? (
+                    <Eye className="text-success size-3.5" />
+                  ) : (
+                    <EyeOff className="text-muted-foreground size-3.5" />
+                  )}
+                  {s.show_in_store
+                    ? dict.branchDetail.visibleInStore
+                    : dict.branchDetail.hiddenFromStore}
+                </button>
               </div>
               {multiBranch ? (
                 <p className="text-muted-foreground mt-1 text-xs">
@@ -363,6 +515,14 @@ export function ServicesPanel({
             dict={dict}
             branches={branches}
             editing={editing !== null}
+            uploading={uploading}
+            onUpload={(file) =>
+              handleUpload(
+                file,
+                form.getValues("branch_id"),
+                (url) => form.setValue("image_url", url, { shouldDirty: true })
+              )
+            }
           />
         )}
       </RowFormDialog>
@@ -443,13 +603,18 @@ function ServiceFormFields({
   dict,
   branches,
   editing,
+  uploading,
+  onUpload,
 }: {
   form: UseFormReturn<ServiceValues>;
   dict: Dict;
   branches?: BranchOption[];
   editing: boolean;
+  uploading: boolean;
+  onUpload: (file: File) => void;
 }): ReactNode {
   const hasSerial = form.watch("has_serial");
+  const imageUrl = form.watch("image_url");
   return (
     <>
       {branches ? (
@@ -521,6 +686,53 @@ function ServiceFormFields({
           </FormItem>
         )}
       />
+
+      <div className="grid gap-2">
+        <label className="text-sm font-medium">
+          {dict.branchDetail.servicePhoto}
+        </label>
+        {imageUrl ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={String(imageUrl)}
+            alt={dict.branchDetail.servicePhoto}
+            className="h-24 w-24 rounded-lg border object-cover"
+          />
+        ) : null}
+        <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-dashed px-3 py-2 text-sm hover:bg-muted">
+          <Upload className="size-4" />
+          {uploading
+            ? dict.branchDetail.uploading
+            : dict.branchDetail.uploadServicePhoto}
+          <input
+            type="file"
+            accept="image/*"
+            className="hidden"
+            disabled={uploading}
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              if (file) onUpload(file);
+            }}
+          />
+        </label>
+        <Input type="hidden" {...form.register("image_url")} />
+      </div>
+
+      <div className="flex items-center justify-between gap-3 rounded-lg border p-3">
+        <div className="space-y-0.5">
+          <p className="text-sm font-medium">{dict.branchDetail.showInStore}</p>
+          <p className="text-muted-foreground text-xs">
+            {dict.branchDetail.showInStoreHint}
+          </p>
+        </div>
+        <Switch
+          checked={form.watch("show_in_store")}
+          onCheckedChange={(checked) =>
+            form.setValue("show_in_store", checked, { shouldDirty: true })
+          }
+          aria-label={dict.branchDetail.showInStore}
+        />
+      </div>
 
       <FormField
         control={form.control}

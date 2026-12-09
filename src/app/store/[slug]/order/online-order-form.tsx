@@ -10,7 +10,10 @@ import {
   Minus,
   Plus,
   ShoppingBag,
+  Sparkles,
+  Store,
   Trash2,
+  Truck,
 } from "lucide-react";
 import Link from "next/link";
 import { useMemo, useState, useTransition } from "react";
@@ -47,6 +50,7 @@ export function OnlineOrderForm({
   slug,
   storeName,
   storeAddress,
+  storeMapUrl,
   whatsapp,
   services,
   offersDelivery,
@@ -57,6 +61,7 @@ export function OnlineOrderForm({
   slug: string;
   storeName: string;
   storeAddress: string;
+  storeMapUrl: string | null;
   whatsapp: string | null;
   services: StoreService[];
   offersDelivery: boolean;
@@ -356,13 +361,28 @@ export function OnlineOrderForm({
                     quantity > 0 ? "border-primary/40 bg-primary/5" : ""
                   )}
                 >
-                  <div className="min-w-0 grid gap-0.5">
-                    <span className="truncate text-sm font-medium">
-                      {service.name}
-                    </span>
-                    <span className="text-muted-foreground text-xs">
-                      {formatMoney(dict, service.price)} · {dict.store.public.perItem}
-                    </span>
+                  <div className="flex min-w-0 items-center gap-3">
+                    {service.imageUrl ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={service.imageUrl}
+                        alt={service.name}
+                        className="size-11 shrink-0 rounded-lg border object-cover"
+                      />
+                    ) : (
+                      <span className="bg-primary/10 text-primary grid size-11 shrink-0 place-items-center rounded-lg">
+                        <Sparkles className="size-5" />
+                      </span>
+                    )}
+                    <div className="grid min-w-0 gap-0.5">
+                      <span className="truncate text-sm font-medium">
+                        {service.name}
+                      </span>
+                      <span className="text-muted-foreground text-xs">
+                        {formatMoney(dict, service.price)} ·{" "}
+                        {dict.store.public.perItem}
+                      </span>
+                    </div>
                   </div>
                   <div className="flex shrink-0 items-center gap-1">
                     {quantity > 0 ? (
@@ -419,34 +439,81 @@ export function OnlineOrderForm({
                 type="button"
                 onClick={() => setFulfillment("pickup")}
                 className={cn(
-                  "rounded-xl border p-3 text-start text-sm font-medium transition-colors",
+                  "flex items-start gap-3 rounded-2xl border p-4 text-start transition-colors",
                   fulfillment === "pickup"
-                    ? "border-primary bg-primary/5 text-foreground"
+                    ? "border-primary bg-primary/5 ring-primary/20 ring-2"
                     : "text-muted-foreground hover:bg-muted/50"
                 )}
               >
-                {o.pickup}
+                <span
+                  className={cn(
+                    "grid size-10 shrink-0 place-items-center rounded-xl",
+                    fulfillment === "pickup"
+                      ? "bg-primary text-primary-foreground"
+                      : "bg-muted text-muted-foreground"
+                  )}
+                >
+                  <Store className="size-5" />
+                </span>
+                <span className="grid gap-1">
+                  <span className="text-foreground text-sm font-semibold">
+                    {o.pickup}
+                  </span>
+                  <span className="text-muted-foreground text-xs leading-relaxed">
+                    {o.pickupHint}
+                  </span>
+                </span>
               </button>
               {offersDelivery ? (
                 <button
                   type="button"
                   onClick={() => setFulfillment("delivery")}
                   className={cn(
-                    "rounded-xl border p-3 text-start text-sm font-medium transition-colors",
+                    "flex items-start gap-3 rounded-2xl border p-4 text-start transition-colors",
                     fulfillment === "delivery"
-                      ? "border-primary bg-primary/5 text-foreground"
+                      ? "border-primary bg-primary/5 ring-primary/20 ring-2"
                       : "text-muted-foreground hover:bg-muted/50"
                   )}
                 >
-                  {o.delivery}
+                  <span
+                    className={cn(
+                      "grid size-10 shrink-0 place-items-center rounded-xl",
+                      fulfillment === "delivery"
+                        ? "bg-primary text-primary-foreground"
+                        : "bg-muted text-muted-foreground"
+                    )}
+                  >
+                    <Truck className="size-5" />
+                  </span>
+                  <span className="grid gap-1">
+                    <span className="text-foreground text-sm font-semibold">
+                      {o.delivery}
+                    </span>
+                    <span className="text-muted-foreground text-xs leading-relaxed">
+                      {o.deliveryHint}
+                    </span>
+                  </span>
                 </button>
               ) : null}
             </div>
 
             {fulfillment === "pickup" && storeAddress ? (
-              <div className="bg-muted/40 flex items-start gap-2 rounded-xl p-3 text-sm">
-                <MapPin className="text-primary mt-0.5 size-4 shrink-0" />
-                <span>{storeAddress}</span>
+              <div className="bg-muted/40 flex items-start justify-between gap-3 rounded-xl p-3 text-sm">
+                <span className="flex items-start gap-2">
+                  <MapPin className="text-primary mt-0.5 size-4 shrink-0" />
+                  <span>{storeAddress}</span>
+                </span>
+                {storeMapUrl ? (
+                  <a
+                    href={storeMapUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-primary inline-flex shrink-0 items-center gap-1 text-xs font-medium hover:underline"
+                  >
+                    {o.viewOnMap}
+                    <ExternalLink className="size-3" />
+                  </a>
+                ) : null}
               </div>
             ) : null}
 
@@ -581,10 +648,40 @@ export function OnlineOrderForm({
               </p>
             ) : null}
 
+            {whatsapp ? (
+              <div className="grid gap-1.5">
+                <Button
+                  type="button"
+                  onClick={sendWhatsApp}
+                  disabled={pending}
+                  size="lg"
+                  className="w-full bg-[#25D366] text-white shadow-sm hover:bg-[#1ebe5b]"
+                >
+                  <MessageCircle className="size-5" />
+                  {o.whatsappBig}
+                </Button>
+                <p className="text-muted-foreground text-center text-xs">
+                  {o.whatsappBigHint}
+                </p>
+              </div>
+            ) : null}
+
+            {whatsapp ? (
+              <div className="flex items-center gap-3">
+                <span className="bg-border h-px flex-1" />
+                <span className="text-muted-foreground text-xs">
+                  {o.orLabel}
+                </span>
+                <span className="bg-border h-px flex-1" />
+              </div>
+            ) : null}
+
             <Button
               type="button"
               onClick={submit}
               disabled={pending}
+              size="lg"
+              variant={whatsapp ? "outline" : "default"}
               className="w-full"
             >
               {pending ? (
@@ -594,24 +691,6 @@ export function OnlineOrderForm({
               )}
               {pending ? o.submitting : o.submit}
             </Button>
-
-            {whatsapp ? (
-              <div className="grid gap-1.5">
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={sendWhatsApp}
-                  disabled={pending}
-                  className="w-full border-success/40 text-success hover:bg-success/10 hover:text-success"
-                >
-                  <MessageCircle className="size-4" />
-                  {o.whatsappSend}
-                </Button>
-                <p className="text-muted-foreground text-center text-xs">
-                  {o.whatsappHint}
-                </p>
-              </div>
-            ) : null}
           </CardContent>
         </Card>
       </div>

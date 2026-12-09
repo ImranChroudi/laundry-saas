@@ -18,6 +18,7 @@ import {
 import { canOperate } from "@/lib/auth/roles";
 import { getDict } from "@/lib/i18n/get-dictionary";
 import type { Dict } from "@/lib/i18n/dictionaries";
+import { parseMapCoords } from "@/lib/maps";
 import { createClient } from "@/lib/supabase/server";
 import { createServiceClient } from "@/lib/supabase/service";
 import {
@@ -122,6 +123,7 @@ export async function createBranchAction(
   // The action has already authenticated the caller and pins the row to the
   // caller's own organization, so RLS is not the guard here.
   const service = createServiceClient();
+  const coords = parseMapCoords(parsed.data.mapUrl);
 
   // Insert branch first
   const { data: branch, error: branchError } = await service
@@ -131,6 +133,10 @@ export async function createBranchAction(
       name: parsed.data.name,
       email: parsed.data.email.toLowerCase(),
       phone: parsed.data.phone?.trim() ? parsed.data.phone.trim() : null,
+      address: parsed.data.address?.trim() ? parsed.data.address.trim() : null,
+      map_url: parsed.data.mapUrl?.trim() ? parsed.data.mapUrl.trim() : null,
+      latitude: coords?.lat ?? null,
+      longitude: coords?.lng ?? null,
       is_active: true,
     })
     .select("id")
@@ -198,6 +204,7 @@ export async function updateBranchAction(
   if (!access.ok) return access;
 
   const supabase = await createClient();
+  const coords = parseMapCoords(parsed.data.mapUrl);
 
   const { data: current } = await supabase
     .from("branches")
@@ -211,6 +218,10 @@ export async function updateBranchAction(
       name: parsed.data.name,
       email: parsed.data.email.toLowerCase(),
       phone: parsed.data.phone?.trim() ? parsed.data.phone.trim() : null,
+      address: parsed.data.address?.trim() ? parsed.data.address.trim() : null,
+      map_url: parsed.data.mapUrl?.trim() ? parsed.data.mapUrl.trim() : null,
+      latitude: coords?.lat ?? null,
+      longitude: coords?.lng ?? null,
       is_active: parsed.data.is_active,
     })
     .eq("id", parsed.data.id);

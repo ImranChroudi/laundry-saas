@@ -136,6 +136,10 @@ export type Database = {
           name: string;
           email: string;
           phone: string | null;
+          address: string | null;
+          map_url: string | null;
+          latitude: number | null;
+          longitude: number | null;
           is_active: boolean;
           cash_balance: number;
           deleted_at: string | null;
@@ -152,6 +156,10 @@ export type Database = {
           name: string;
           email: string;
           phone?: string | null;
+          address?: string | null;
+          map_url?: string | null;
+          latitude?: number | null;
+          longitude?: number | null;
           is_active?: boolean;
           cash_balance?: number;
           deleted_at?: string | null;
@@ -167,6 +175,10 @@ export type Database = {
           name?: string;
           email?: string;
           phone?: string | null;
+          address?: string | null;
+          map_url?: string | null;
+          latitude?: number | null;
+          longitude?: number | null;
           is_active?: boolean;
           cash_balance?: number;
           deleted_at?: string | null;
@@ -296,6 +308,7 @@ export type Database = {
           price: number;
           quantity: number;
           photo_url: string | null;
+          show_in_store: boolean;
           is_deleted: boolean;
           created_at: string;
           updated_at: string;
@@ -307,6 +320,7 @@ export type Database = {
           price?: number;
           quantity?: number;
           photo_url?: string | null;
+          show_in_store?: boolean;
           is_deleted?: boolean;
           created_at?: string;
           updated_at?: string;
@@ -318,6 +332,7 @@ export type Database = {
           price?: number;
           quantity?: number;
           photo_url?: string | null;
+          show_in_store?: boolean;
           is_deleted?: boolean;
           created_at?: string;
           updated_at?: string;
@@ -389,7 +404,15 @@ export type Database = {
           unit_price?: number;
           quantity?: number;
         };
-        Relationships: [];
+        Relationships: [
+          {
+            foreignKeyName: "product_sale_items_sale_id_fkey";
+            columns: ["sale_id"];
+            isOneToOne: false;
+            referencedRelation: "product_sales";
+            referencedColumns: ["id"];
+          },
+        ];
       };
       employees: {
         Row: {
@@ -440,6 +463,8 @@ export type Database = {
           price: number;
           has_serial: boolean;
           serial_number: string | null;
+          image_url: string | null;
+          show_in_store: boolean;
           deleted_at: string | null;
           is_deleted: boolean;
           created_at: string;
@@ -452,6 +477,8 @@ export type Database = {
           price?: number;
           has_serial?: boolean;
           serial_number?: string | null;
+          image_url?: string | null;
+          show_in_store?: boolean;
           deleted_at?: string | null;
           created_at?: string;
           updated_at?: string;
@@ -463,6 +490,8 @@ export type Database = {
           price?: number;
           has_serial?: boolean;
           serial_number?: string | null;
+          image_url?: string | null;
+          show_in_store?: boolean;
           deleted_at?: string | null;
           created_at?: string;
           updated_at?: string;

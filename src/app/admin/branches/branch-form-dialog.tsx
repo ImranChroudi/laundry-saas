@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useTransition } from "react";
-import { Loader2 } from "lucide-react";
+import { ExternalLink, Loader2, MapPin } from "lucide-react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useRouter } from "next/navigation";
 import { useForm } from "react-hook-form";
@@ -28,6 +28,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import type { Dict } from "@/lib/i18n/dictionaries";
+import { mapEmbedUrl, mapLink, parseMapCoords } from "@/lib/maps";
 import {
   branchFormSchema,
   type BranchFormValues,
@@ -38,6 +39,10 @@ export type BranchRow = {
   name: string;
   email: string;
   phone: string | null;
+  address: string | null;
+  map_url: string | null;
+  latitude: number | null;
+  longitude: number | null;
   is_active: boolean;
   is_deleted: boolean;
   deleted_at: string | null;
@@ -70,6 +75,8 @@ export function BranchFormDialog({
       name: "",
       email: "",
       phone: "",
+      address: "",
+      mapUrl: "",
       password: "",
       id: undefined,
       is_active: true,
@@ -85,6 +92,8 @@ export function BranchFormDialog({
               name: branch.name,
               email: branch.email,
               phone: branch.phone ?? "",
+              address: branch.address ?? "",
+              mapUrl: branch.map_url ?? "",
               password: "",
               is_active: branch.is_active,
             }
@@ -92,6 +101,8 @@ export function BranchFormDialog({
               name: "",
               email: "",
               phone: "",
+              address: "",
+              mapUrl: "",
               password: "",
               id: undefined,
               is_active: true,
@@ -99,6 +110,9 @@ export function BranchFormDialog({
       );
     }
   }, [open, branch, editing, form]);
+
+  const mapUrl = form.watch("mapUrl");
+  const coords = parseMapCoords(mapUrl);
 
   function onSubmit(values: BranchFormValues) {
     startTransition(async () => {
@@ -188,6 +202,76 @@ export function BranchFormDialog({
                 </FormItem>
               )}
             />
+
+            <FormField
+              control={form.control}
+              name="address"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>{dict.branches.address}</FormLabel>
+                  <FormControl>
+                    <Input
+                      placeholder={dict.branches.addressPlaceholder}
+                      autoComplete="street-address"
+                      {...field}
+                    />
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+
+            <FormField
+              control={form.control}
+              name="mapUrl"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>{dict.branches.mapUrl}</FormLabel>
+                  <FormControl>
+                    <Input
+                      type="url"
+                      dir="ltr"
+                      placeholder="https://maps.google.com/..."
+                      autoComplete="off"
+                      {...field}
+                    />
+                  </FormControl>
+                  <p className="text-muted-foreground text-xs">
+                    {dict.branches.mapUrlHint}
+                  </p>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+
+            {coords ? (
+              <div className="grid gap-2 rounded-xl border p-3">
+                <p className="text-success flex items-center gap-1.5 text-xs font-medium">
+                  <MapPin className="size-3.5" />
+                  {dict.branches.mapDetected}
+                </p>
+                <div className="overflow-hidden rounded-lg border">
+                  <iframe
+                    src={mapEmbedUrl(coords)}
+                    title={dict.branches.mapPreview}
+                    loading="lazy"
+                    referrerPolicy="no-referrer-when-downgrade"
+                    className="h-40 w-full border-0"
+                  />
+                </div>
+                <a
+                  href={mapLink(coords)}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-primary inline-flex items-center gap-1 text-xs font-medium hover:underline"
+                >
+                  {dict.branches.openInMaps}
+                  <ExternalLink className="size-3" />
+                </a>
+              </div>
+            ) : mapUrl?.trim() ? (
+              <p className="text-warning text-xs">{dict.branches.mapNotDetected}</p>
+            ) : null}
 
             {!editing ? (
               <FormField

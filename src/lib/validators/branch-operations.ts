@@ -60,6 +60,7 @@ export function productSchema(dict: Dict) {
       .min(0, dict.branchDetail.amountMin)
       .max(1_000_000, dict.branchDetail.amountMax),
     photo_url: z.string().url().optional().or(z.literal("")).nullable(),
+    show_in_store: z.boolean(),
   });
 }
 export type ProductValues = z.infer<ReturnType<typeof productSchema>>;
@@ -68,6 +69,17 @@ export function productIdSchema() {
   return z.object({ id: uuid, branch_id: uuid });
 }
 export type ProductIdValues = z.infer<ReturnType<typeof productIdSchema>>;
+
+/** Bulk visibility for the catalogue pages (all filtered rows at once). */
+export function catalogVisibilitySchema() {
+  return z.object({
+    ids: z.array(uuid).min(1).max(1000),
+    visible: z.boolean(),
+  });
+}
+export type CatalogVisibilityValues = z.infer<
+  ReturnType<typeof catalogVisibilitySchema>
+>;
 
 // ── Employees ───────────────────────────────────────────────────────────────
 
@@ -125,6 +137,8 @@ export function serviceSchema(dict: Dict) {
       .max(60, dict.branchDetail.noteMax)
       .optional()
       .or(z.literal("")),
+    image_url: z.string().url().optional().or(z.literal("")).nullable(),
+    show_in_store: z.boolean(),
   });
 }
 export type ServiceValues = z.infer<ReturnType<typeof serviceSchema>>;
