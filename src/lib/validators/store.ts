@@ -88,15 +88,3 @@ export function onlineOrderSchema(dict: Dict) {
 }
 
 export type OnlineOrderValues = z.infer<ReturnType<typeof onlineOrderSchema>>;
-
-/** Public order tracking lookup. */
-export function trackOrderSchema(dict: Dict) {
-  return z.object({
-    slug: z.string().trim().min(1).max(80),
-    orderNumber: z
-      .number({ error: dict.store.public.track.notFound })
-      .int()
-      .positive(),
-    phone: z.string().trim().min(6, dict.store.public.track.notFound),
-  });
-}

@@ -56,6 +56,7 @@ export function OnlineOrderForm({
   offersDelivery,
   deliveryFee,
   minOrder,
+  initialFulfillment = "pickup",
 }: {
   dict: Dict;
   slug: string;
@@ -67,6 +68,7 @@ export function OnlineOrderForm({
   offersDelivery: boolean;
   deliveryFee: number;
   minOrder: number;
+  initialFulfillment?: Fulfillment;
 }) {
   const o = dict.store.public.order;
   const [pending, startTransition] = useTransition();
@@ -74,7 +76,9 @@ export function OnlineOrderForm({
   const [quantities, setQuantities] = useState<Record<string, number>>({});
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
-  const [fulfillment, setFulfillment] = useState<Fulfillment>("pickup");
+  const [fulfillment, setFulfillment] = useState<Fulfillment>(
+    initialFulfillment
+  );
   const [pickupAddress, setPickupAddress] = useState("");
   const [address, setAddress] = useState("");
   const [pickupCoords, setPickupCoords] = useState<Coords | null>(null);
@@ -293,13 +297,13 @@ export function OnlineOrderForm({
             </span>
           </div>
           <div className="flex flex-wrap justify-center gap-2">
-            <Button asChild>
-              <Link href={`/store/${slug}/track?number=${success.orderNumber}`}>
-                {o.trackNow}
-              </Link>
-            </Button>
-            <Button type="button" variant="outline" onClick={resetForm}>
+            <Button type="button" onClick={resetForm}>
               {o.newOrder}
+            </Button>
+            <Button asChild variant="outline">
+              <Link href={`/store/${slug}`}>
+                {dict.store.public.backHome}
+              </Link>
             </Button>
           </div>
         </CardContent>
@@ -357,7 +361,7 @@ export function OnlineOrderForm({
                 <div
                   key={service.id}
                   className={cn(
-                    "flex items-center justify-between gap-3 rounded-xl border p-3 transition-colors",
+                    "flex items-center justify-between gap-3 rounded-2xl border p-3 transition-colors",
                     quantity > 0 ? "border-primary/40 bg-primary/5" : ""
                   )}
                 >
@@ -367,11 +371,11 @@ export function OnlineOrderForm({
                       <img
                         src={service.imageUrl}
                         alt={service.name}
-                        className="size-11 shrink-0 rounded-lg border object-cover"
+                        className="h-20 w-24 shrink-0 rounded-xl border object-cover"
                       />
                     ) : (
-                      <span className="bg-primary/10 text-primary grid size-11 shrink-0 place-items-center rounded-lg">
-                        <Sparkles className="size-5" />
+                      <span className="bg-primary/10 text-primary grid h-20 w-24 shrink-0 place-items-center rounded-xl">
+                        <Sparkles className="size-6" />
                       </span>
                     )}
                     <div className="grid min-w-0 gap-0.5">
@@ -391,17 +395,17 @@ export function OnlineOrderForm({
                           type="button"
                           variant="outline"
                           size="icon"
-                          className="size-8"
+                          className="size-10"
                           aria-label={`- ${service.name}`}
                           onClick={() => setQuantity(service.id, quantity - 1)}
                         >
                           {quantity === 1 ? (
-                            <Trash2 className="size-4" />
+                            <Trash2 className="size-5" />
                           ) : (
-                            <Minus className="size-4" />
+                            <Minus className="size-5" />
                           )}
                         </Button>
-                        <span className="w-8 text-center text-sm font-semibold tabular-nums">
+                        <span className="w-9 text-center text-base font-semibold tabular-nums">
                           {quantity}
                         </span>
                       </>
@@ -410,11 +414,11 @@ export function OnlineOrderForm({
                       type="button"
                       variant={quantity > 0 ? "outline" : "default"}
                       size="icon"
-                      className="size-8"
+                      className="size-10"
                       aria-label={`+ ${service.name}`}
                       onClick={() => setQuantity(service.id, quantity + 1)}
                     >
-                      <Plus className="size-4" />
+                      <Plus className="size-5" />
                     </Button>
                   </div>
                 </div>
@@ -439,7 +443,7 @@ export function OnlineOrderForm({
                 type="button"
                 onClick={() => setFulfillment("pickup")}
                 className={cn(
-                  "flex items-start gap-3 rounded-2xl border p-4 text-start transition-colors",
+                  "relative flex items-start gap-3 rounded-2xl border p-5 text-start transition-colors",
                   fulfillment === "pickup"
                     ? "border-primary bg-primary/5 ring-primary/20 ring-2"
                     : "text-muted-foreground hover:bg-muted/50"
@@ -447,29 +451,32 @@ export function OnlineOrderForm({
               >
                 <span
                   className={cn(
-                    "grid size-10 shrink-0 place-items-center rounded-xl",
+                    "grid size-12 shrink-0 place-items-center rounded-2xl",
                     fulfillment === "pickup"
                       ? "bg-primary text-primary-foreground"
                       : "bg-muted text-muted-foreground"
                   )}
                 >
-                  <Store className="size-5" />
+                  <Store className="size-6" />
                 </span>
-                <span className="grid gap-1">
-                  <span className="text-foreground text-sm font-semibold">
+                <span className="grid gap-1.5 pe-6">
+                  <span className="text-foreground text-base font-semibold">
                     {o.pickup}
                   </span>
-                  <span className="text-muted-foreground text-xs leading-relaxed">
+                  <span className="text-muted-foreground text-sm leading-relaxed">
                     {o.pickupHint}
                   </span>
                 </span>
+                {fulfillment === "pickup" ? (
+                  <CheckCircle2 className="text-primary absolute end-4 top-4 size-5" />
+                ) : null}
               </button>
               {offersDelivery ? (
                 <button
                   type="button"
                   onClick={() => setFulfillment("delivery")}
                   className={cn(
-                    "flex items-start gap-3 rounded-2xl border p-4 text-start transition-colors",
+                    "relative flex items-start gap-3 rounded-2xl border p-5 text-start transition-colors",
                     fulfillment === "delivery"
                       ? "border-primary bg-primary/5 ring-primary/20 ring-2"
                       : "text-muted-foreground hover:bg-muted/50"
@@ -477,22 +484,25 @@ export function OnlineOrderForm({
                 >
                   <span
                     className={cn(
-                      "grid size-10 shrink-0 place-items-center rounded-xl",
+                      "grid size-12 shrink-0 place-items-center rounded-2xl",
                       fulfillment === "delivery"
                         ? "bg-primary text-primary-foreground"
                         : "bg-muted text-muted-foreground"
                     )}
                   >
-                    <Truck className="size-5" />
+                    <Truck className="size-6" />
                   </span>
-                  <span className="grid gap-1">
-                    <span className="text-foreground text-sm font-semibold">
+                  <span className="grid gap-1.5 pe-6">
+                    <span className="text-foreground text-base font-semibold">
                       {o.delivery}
                     </span>
-                    <span className="text-muted-foreground text-xs leading-relaxed">
+                    <span className="text-muted-foreground text-sm leading-relaxed">
                       {o.deliveryHint}
                     </span>
                   </span>
+                  {fulfillment === "delivery" ? (
+                    <CheckCircle2 className="text-primary absolute end-4 top-4 size-5" />
+                  ) : null}
                 </button>
               ) : null}
             </div>

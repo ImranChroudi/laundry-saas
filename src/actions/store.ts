@@ -12,7 +12,6 @@ import { createServiceClient } from "@/lib/supabase/service";
 import {
   onlineOrderSchema,
   storeSettingsSchema,
-  trackOrderSchema,
 } from "@/lib/validators/store";
 
 export type StoreActionResult = { ok: true } | { ok: false; error: string };
@@ -306,107 +305,4 @@ export async function createOnlineOrderAction(
   revalidatePath("/admin");
 
   return { ok: true, orderNumber, normalizedPhone };
-}
-
-// ── Public: look up an order ─────────────────────────────────────────────────
-
-export type TrackedOrder = {
-  orderNumber: number;
-  status: string;
-  createdAt: string;
-  pickupAt: string | null;
-  delivery: boolean;
-  deliveryAddress: string | null;
-  total: number;
-  items: { name: string; quantity: number; unitPrice: number }[];
-};
-
-export type TrackOrderResult =
-  | { ok: true; order: TrackedOrder; storeName: string; storePhone: string | null }
-  | { ok: false; error: string };
-
-export async function lookupOnlineOrderAction(
-  input: unknown
-): Promise<TrackOrderResult> {
-  const dict = await getDict();
-  const parsed = trackOrderSchema(dict).safeParse(input);
-  if (!parsed.success) {
-    return { ok: false, error: dict.store.public.track.notFound };
-  }
-
-  const service = createServiceClient();
-  const store = await loadPublishedStore(parsed.data.slug);
-  if (!store) {
-    return { ok: false, error: dict.store.public.track.notFound };
-  }
-
-  const { data: orders } = await service
-    .from("orders")
-    .select(
-      "id, order_number, status, created_at, pickup_at, delivery, delivery_address, total_price, customer_id"
-    )
-    .eq("organization_id", store.organizationId)
-    .eq("order_number", parsed.data.orderNumber)
-    .eq("source", "online")
-    .eq("is_deleted", false);
-
-  if (!orders?.length) {
-    return { ok: false, error: dict.store.public.track.notFound };
-  }
-
-  const customerIds = [
-    ...new Set(
-      orders.map((order) => order.customer_id).filter((id): id is string => !!id)
-    ),
-  ];
-  const { data: customers } = customerIds.length
-    ? await service
-        .from("customers")
-        .select("id, phone")
-        .in("id", customerIds)
-    : { data: [] as { id: string; phone: string | null }[] };
-
-  const wantedPhone = normalizeMoroccanPhone(parsed.data.phone) ?? null;
-  const wantedDigits = parsed.data.phone.replace(/\D/g, "").replace(/^212/, "0");
-  const order = orders.find((candidate) => {
-    const customer = customers?.find(
-      (row) => row.id === candidate.customer_id
-    );
-    if (!customer?.phone) return false;
-    const stored = normalizeMoroccanPhone(customer.phone);
-    if (wantedPhone && stored) return stored === wantedPhone;
-    // Fallback for records saved before phones were normalized.
-    const storedDigits = customer.phone.replace(/\D/g, "").replace(/^212/, "0");
-    return storedDigits.length > 0 && storedDigits === wantedDigits;
-  });
-
-  if (!order) {
-    return { ok: false, error: dict.store.public.track.notFound };
-  }
-
-  const { data: items } = await service
-    .from("order_items")
-    .select("service_name, unit_price, quantity")
-    .eq("order_id", order.id)
-    .order("created_at");
-
-  return {
-    ok: true,
-    storeName: store.name,
-    storePhone: store.phone,
-    order: {
-      orderNumber: order.order_number,
-      status: order.status,
-      createdAt: order.created_at,
-      pickupAt: order.pickup_at,
-      delivery: order.delivery,
-      deliveryAddress: order.delivery_address,
-      total: Number(order.total_price) || 0,
-      items: (items ?? []).map((item) => ({
-        name: item.service_name,
-        quantity: item.quantity,
-        unitPrice: Number(item.unit_price) || 0,
-      })),
-    },
-  };
 }
