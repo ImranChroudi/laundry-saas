@@ -86,6 +86,9 @@ export default async function BranchDetailPage({
       .from("branch_cash_log")
       .select("*")
       .eq("branch_id", branchId)
+      .is("order_id", null)
+      // Hide automatic product-sale entries so this stays a manual adjustment log.
+      .or("note.is.null,note.neq.Product sale")
       .order("created_at", { ascending: false })
       .limit(100),
     supabase
@@ -239,7 +242,7 @@ export default async function BranchDetailPage({
           ? null
           : { branch_id: branch.id, balance: branch.cash_balance }
       }
-      canAdjustCash={isSuperResult.data === true}
+      canAdjustCash={canOperate(session.profile.role)}
       canManageCounter={canOperate(session.profile.role)}
       errors={errors}
     />
