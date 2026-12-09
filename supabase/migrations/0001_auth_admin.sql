@@ -158,6 +158,9 @@ create policy "login_codes read own"
   on public.login_codes for select
   using (auth.uid() = user_id);
 
+
+
+
 -- 9) Atomic code verification RPC -------------------------------------------
 -- Server-side oracle that checks expiry, brute-force budget and hash.
 -- Enforces auth.uid() = p_user_id so nobody can verify someone else's code.
