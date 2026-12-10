@@ -7,7 +7,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "create-super-admin": "tsx scripts/create-super-admin.ts"
+    "create-super-admin": "tsx scripts/create-super-admin.ts",
+    "seed-orders": "tsx scripts/seed-orders.ts"
   },
   "dependencies": {
     "@clerk/backend": "^3.34.0",

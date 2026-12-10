@@ -7,11 +7,9 @@ import {
   Clock,
   Eye,
   Globe,
-  MessageCircle,
   Pencil,
   Phone,
   ShoppingBasket,
-  Smartphone,
   TriangleAlert,
 } from "lucide-react";
 import Link from "next/link";
@@ -22,14 +20,14 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { formatCustomerNumber, formatMoney } from "@/lib/format";
 import type { Dict } from "@/lib/i18n/dictionaries";
-import { buildWhatsAppUrl } from "@/lib/order-notification";
+
+import { ContactActions } from "./contact-actions";
 
 import {
   STATUS_STRIPES,
   STATUS_VARIANTS,
   formatDateTime,
   orderIsFinished,
-  regularizePhone,
   storageWarningAmount,
 } from "./order-utils";
 
@@ -235,45 +233,13 @@ export function OrderCard({
             {o.edit}
           </Link>
         </Button>
-        {phone ? (
-          <div className="flex flex-wrap items-center gap-1.5">
-            <Button
-              variant="outline"
-              size="sm"
-              className="h-10 border-transparent bg-blue-600 text-white shadow-sm shadow-blue-600/25 hover:bg-blue-700 hover:text-white sm:h-9"
-              asChild
-            >
-              <a href={`tel:${phone.replace(/\s+/g, "")}`}>
-                <Phone />
-                {o.call}
-              </a>
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              className="h-10 border-transparent bg-[#25D366] text-white shadow-sm shadow-emerald-600/25 hover:bg-[#1DB954] hover:text-white sm:h-9"
-              asChild
-            >
-              <a
-                href={buildWhatsAppUrl(regularizePhone(phone), smsBody)}
-                target="_blank"
-                rel="noreferrer"
-              >
-                <MessageCircle />
-                {o.whatsapp}
-              </a>
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              className="h-10 border-transparent bg-violet-600 text-white shadow-sm shadow-violet-600/25 hover:bg-violet-700 hover:text-white sm:h-9"
-              onClick={onSms}
-            >
-              <Smartphone />
-              {o.sendSms}
-            </Button>
-          </div>
-        ) : null}
+        <ContactActions
+          dict={dict}
+          phone={phone}
+          message={smsBody}
+          onSms={onSms}
+          appearance="colored"
+        />
         {old ? (
           <Button
             variant={warned ? "outline" : "destructive"}

@@ -10,9 +10,7 @@ import {
   Loader2,
   MapPin,
   MessageCircle,
-  Phone,
   ShoppingBag,
-  Smartphone,
   TriangleAlert,
   Truck,
   UserRound,
@@ -33,12 +31,12 @@ import { Separator } from "@/components/ui/separator";
 import { formatCustomerNumber, formatMoney } from "@/lib/format";
 import type { Dict } from "@/lib/i18n/dictionaries";
 
+import { ContactActions } from "./contact-actions";
 import {
   STATUS_VARIANTS,
   formatDateTime,
   mapsUrl,
   orderIsFinished,
-  regularizePhone,
   storageWarningAmount,
 } from "./order-utils";
 
@@ -164,33 +162,12 @@ function OrderDetailContent({
           <span dir="ltr" className="text-start text-sm font-medium">
             {phone}
           </span>
-          <div className="ms-auto flex items-center gap-1.5">
-            <Button asChild variant="outline" size="sm">
-              <a href={`tel:${phone.replace(/\s+/g, "")}`}>
-                <Phone />
-                {o.call}
-              </a>
-            </Button>
-            <Button asChild variant="outline" size="sm">
-              <a
-                href={`https://wa.me/${regularizePhone(phone)}?text=${encodeURIComponent(smsBody)}`}
-                target="_blank"
-                rel="noreferrer"
-              >
-                <MessageCircle />
-                {o.whatsapp}
-              </a>
-            </Button>
-            <Button asChild variant="outline" size="sm">
-              <a
-                href={`sms:${regularizePhone(phone)}?body=${encodeURIComponent(smsBody)}`}
-                title={o.sendSms}
-              >
-                <Smartphone />
-                {o.sendSms}
-              </a>
-            </Button>
-          </div>
+          <ContactActions
+            dict={dict}
+            phone={phone}
+            message={smsBody}
+            className="ms-auto"
+          />
         </div>
       ) : (
         <p className="text-muted-foreground text-sm">{o.noPhone}</p>

@@ -24,7 +24,6 @@ import {
   useEffect,
   useRef,
   useCallback,
-  useTransition,
 } from "react";
 import { toast } from "sonner";
 
@@ -172,12 +171,11 @@ export function OrdersList({
   const [toFinish, setToFinish] = useState<Order | null>(null);
   const [toSms, setToSms] = useState<Order | null>(null);
   const [sendingSms, setSendingSms] = useState(false);
-  const [warnSms, setWarnSms] = useState(false);
+  const [warnSms, setWarnSms] = useState<Order | null>(null);
   const [prefOpen, setPrefOpen] = useState(false);
-  const startTransition = useTransition()[1];
 
   const handleMarkFinished = (order: Order) => {
-    startTransition(async () => {
+    void (async () => {
       setFinishing(true);
       const result = await markOrderFinishedAction({
         id: order.id,
@@ -194,12 +192,12 @@ export function OrdersList({
       setDetailOrder(null);
       setToFinish(null);
       await reload();
-    });
+    })();
   };
 
   const handleWarn = () => {
     if (!toWarn) return;
-    startTransition(async () => {
+    void (async () => {
       setWarning(true);
       const result = await warnCustomerAction({
         id: toWarn.id,
@@ -216,7 +214,7 @@ export function OrdersList({
       toast.success(o.warnRecorded);
       setToWarn(null);
       await reload();
-    });
+    })();
   };
 
   const recordWarn = async (order: Order) => {
@@ -236,7 +234,7 @@ export function OrdersList({
       return;
     }
     setWarning(true);
-    startTransition(async () => {
+    void (async () => {
       window.location.href = buildWhatsAppUrl(
         regularizePhone(phone),
         warnBody(toWarn!)
@@ -247,33 +245,32 @@ export function OrdersList({
       toast.success(o.warnSentWhatsApp);
       setToWarn(null);
       await reload();
-    });
+    })();
   };
 
   // Send the 30-day warning message via SMS, then mark the customer warned.
   const handleWarnSms = () => {
-    if (!toWarn || warning) return;
-    const phone = toWarn.customers?.phone;
+    if (!warnSms || warning) return;
+    const phone = warnSms.customers?.phone;
     if (!phone) {
       toast.error(o.smsSendFailed);
-      setWarnSms(false);
+      setWarnSms(null);
       return;
     }
     setWarning(true);
-    startTransition(async () => {
+    void (async () => {
       try {
-        const url = buildSmsUrl(regularizePhone(phone), warnBody(toWarn!));
+        const url = buildSmsUrl(regularizePhone(phone), warnBody(warnSms));
         window.location.href = url;
         await new Promise((resolve) => setTimeout(resolve, 450));
-        await recordWarn(toWarn!);
+        await recordWarn(warnSms);
         toast.success(o.warnSentSms);
-        setWarnSms(false);
-        setToWarn(null);
+        setWarnSms(null);
         await reload();
       } finally {
         setWarning(false);
       }
-    });
+    })();
   };
 
   const smsBody = (order: Order) =>
@@ -299,7 +296,7 @@ export function OrdersList({
     }
 
     setSendingSms(true);
-    startTransition(async () => {
+    void (async () => {
       try {
         const url = buildSmsUrl(regularizePhone(phone), smsBody(toSms));
         window.location.href = url;
@@ -311,7 +308,7 @@ export function OrdersList({
       } finally {
         setSendingSms(false);
       }
-    });
+    })();
   };
 
   return (
@@ -592,17 +589,23 @@ export function OrdersList({
         onClose={() => setToWarn(null)}
         onLangChange={setWarnLang}
         onWhatsApp={handleWarnWhatsApp}
-        onSms={() => setWarnSms(true)}
+        onSms={() => {
+          if (!toWarn) return;
+          // Close the warning dialog before opening the SMS confirm so the two
+          // AlertDialogs never stack (focus/scroll-lock issues).
+          setWarnSms(toWarn);
+          setToWarn(null);
+        }}
         onConfirm={handleWarn}
       />
 
       <SendSmsDialog
         dict={dict}
-        open={warnSms}
-        order={toWarn}
-        message={toWarn ? warnBody(toWarn) : ""}
-        sending={warning}
-        onClose={() => setWarnSms(false)}
+        open={warnSms !== null}
+        customer={warnSms?.customers ?? null}
+        body={warnSms ? warnBody(warnSms) : ""}
+        pending={warning}
+        onClose={() => setWarnSms(null)}
         onConfirm={handleWarnSms}
       />
 
@@ -619,9 +622,9 @@ export function OrdersList({
       <SendSmsDialog
         dict={dict}
         open={toSms !== null}
-        order={toSms}
-        message={toSms ? smsBody(toSms) : ""}
-        sending={sendingSms}
+        customer={toSms?.customers ?? null}
+        body={toSms ? smsBody(toSms) : ""}
+        pending={sendingSms}
         onClose={() => setToSms(null)}
         onConfirm={handleSendSms}
       />

@@ -101,7 +101,7 @@ export function OnlineOrderForm({
         .filter((item) => item.quantity > 0),
     [services, quantities]
   );
-
+  
   const subtotal = selected.reduce(
     (sum, item) => sum + item.service.price * item.quantity,
     0
