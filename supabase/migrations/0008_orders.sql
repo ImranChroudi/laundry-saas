@@ -49,6 +49,8 @@ create table public.orders (
 create index orders_branch_created_idx
     on public.orders (branch_id, created_at desc);
 
+create index orders_branch_order_number_idx on public.orders (branch_id , order_number)
+
 create index orders_branch_status_idx
     on public.orders (branch_id, status)
     where status in ('pending', 'ready');

@@ -7,26 +7,14 @@ import {
   ChevronLeft,
   ChevronRight,
   Plus,
-  Pencil,
-  Eye,
-  CheckCircle2,
   RefreshCw,
-  Phone,
   MessageCircle,
   Smartphone,
-  Globe,
-  MapPin,
-  ExternalLink,
-  CalendarDays,
   Truck,
   ShoppingBag,
   Receipt,
   ListFilter,
-  BellRing,
-  TriangleAlert,
   FilterX,
-  UserRound,
-  ShoppingBasket,
   Settings2,
   Clock,
   SlidersHorizontal,
@@ -46,12 +34,9 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { EmptyState } from "@/components/ui/empty-state";
 import { BranchPageHeader } from "@/components/branch/page-header";
-import { Separator } from "@/components/ui/separator";
 import {
   Dialog,
-  DialogClose,
   DialogContent,
-  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
@@ -66,7 +51,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { cn } from "@/lib/utils";
-import { formatCustomerNumber, formatMoney } from "@/lib/format";
+import { formatMoney } from "@/lib/format";
 import type { Dict } from "@/lib/i18n/dictionaries";
 import {
   readNotifyPref,
@@ -85,56 +70,13 @@ import {
   type OrdersListResult,
 } from "@/actions/orders";
 
+import { OrderCard } from "./order-card";
+import { OrderDetailDialog } from "./order-detail-dialog";
+import { WarnCustomerDialog } from "./warn-customer-dialog";
+import { FinishOrderDialog } from "./finish-order-dialog";
+import { regularizePhone, storageWarningAmount } from "./order-utils";
+
 type OrdersData = Extract<OrdersListResult, { ok: true }>;
-
-const STATUS_VARIANTS: Record<string, "success" | "info" | "warning" | "destructive" | "outline"> = {
-  pending: "warning",
-  ready: "info",
-  completed: "success",
-  cancelled: "destructive",
-};
-
-const STATUS_STRIPES: Record<string, string> = {
-  pending: "bg-warning",
-  ready: "bg-info",
-  completed: "bg-success",
-  cancelled: "bg-destructive",
-};
-
-function orderIsFinished(status: string) {
-  return status === "completed" || status === "cancelled";
-}
-
-function regularizePhone(phone: string): string {
-  return phone.replace(/\s+/g, "").replace(/^\+/, "");
-}
-
-function mapsUrl(lat: number | null, lng: number | null): string | null {
-  if (lat == null || lng == null) return null;
-  return `https://maps.google.com/?q=${lat},${lng}`;
-}
-
-function formatDateTime(dict: Dict, iso: string | null): string {
-  if (!iso) return "";
-  try {
-    return new Intl.DateTimeFormat(dict.branches.dateLocale || "ar-MA", {
-      day: "2-digit",
-      month: "short",
-      year: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-    }).format(new Date(iso));
-  } catch {
-    return iso;
-  }
-}
-
-/** Informational storage fee: +10 DH for every extra 10-day period past day 30. */
-function storageWarningAmount(days: number): number {
-  if (days <= 30) return 0;
-  const additionalPeriods = Math.ceil((days - 30) / 10);
-  return additionalPeriods * 10;
-}
 
 function useDebouncedValue<T>(value: T, delay = 350): T {
   const [debounced, setDebounced] = useState(value);
@@ -143,6 +85,8 @@ function useDebouncedValue<T>(value: T, delay = 350): T {
     return () => clearTimeout(t);
   }, [value, delay]);
   return debounced;
+
+  
 }
 
 export function OrdersList({
@@ -197,7 +141,7 @@ export function OrdersList({
     setFilters({});
     setCurrentPage(1);
   };
-  const [showFilters, setShowFilters] = useState(false);
+  const [showFilters, setShowFilters] = useState(true);
 
   const requestId = useRef(0);
   const isFirstRun = useRef(true);
@@ -449,6 +393,7 @@ export function OrdersList({
                     className="bg-background/40 h-10 ps-9"
                   />
                 </div>
+
                 <div className="flex items-center gap-2">
                   <Button
                     variant={
@@ -598,261 +543,19 @@ export function OrdersList({
                   loading && "opacity-60 transition-opacity"
                 )}
               >
-                {data.orders.map((order) => {
-                  const statusVariant =
-                    STATUS_VARIANTS[order.status] ?? "outline";
-                  const statusLabel =
-                    (o.statuses as Record<string, string>)[order.status] ??
-                    order.status;
-                  const old = order.is_old;
-                  const phone = order.customers?.phone;
-                  const warned = order.customer_warned_at !== null;
-                  return (
-                    <div
-                      key={order.id}
-                      role="button"
-                      tabIndex={0}
-                      onClick={() => setDetailOrder(order)}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter") setDetailOrder(order);
-                      }}
-                      className={cn(
-                        "animate-fade-in-up shadow-card hover:shadow-card-hover group relative flex cursor-pointer flex-col gap-3 overflow-hidden rounded-xl border bg-card p-4 transition-all focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
-                        old ? "border-destructive/40" : "hover:border-primary/25"
-                      )}
-                    >
-                      <span
-                        aria-hidden
-                        className={cn(
-                          "absolute inset-y-0 start-0 w-1",
-                          STATUS_STRIPES[order.status] ?? "bg-border"
-                        )}
-                      />
-                      {/* HEADER: order number + customer */}
-                      <div className="flex flex-wrap items-start justify-between gap-2">
-                        <div className="grid min-w-0">
-                          <span className="font-mono text-2xl font-bold tabular-nums leading-none">
-                            #{order.order_number}
-                          </span>
-                          <p className="mt-1.5 flex flex-wrap items-center gap-1.5 text-base font-semibold leading-snug break-words">
-                            {order.customers ? order.customers.name : o.customerIdRequired}
-                            {order.customers?.customer_number != null && (
-                              <span
-                                dir="ltr"
-                                className="text-muted-foreground font-mono text-xs font-normal tabular-nums"
-                              >
-                                #{formatCustomerNumber(order.customers.customer_number)}
-                              </span>
-                            )}
-                          </p>
-                          {phone ? (
-                            <p
-                              dir="ltr"
-                              className="text-muted-foreground mt-0.5 flex items-center gap-1.5 text-sm text-start"
-                            >
-                              <Phone className="size-3.5" />
-                              {phone}
-                            </p>
-                          ) : (
-                            <p className="text-muted-foreground mt-0.5 flex items-center gap-1.5 text-sm">
-                              <Phone className="size-3.5" />
-                              {o.noPhone}
-                            </p>
-                          )}
-                        </div>
-                        <div className="flex flex-wrap items-center justify-end gap-1.5">
-                          <Badge variant={statusVariant}>{statusLabel}</Badge>
-                          {order.source === "online" ? (
-                            <Badge variant="info" className="gap-1">
-                              <Globe className="size-3" />
-                              {o.onlineOrder}
-                            </Badge>
-                          ) : null}
-                          <Badge variant={order.paid ? "success" : "secondary"}>
-                            {order.paid ? o.paid : o.unpaid}
-                          </Badge>
-                          {lateEnabled && order.is_late ? (
-                            <Badge variant="destructive" className="gap-1">
-                              <Clock className="size-3" />
-                              {o.late}
-                            </Badge>
-                          ) : null}
-                          {old ? (
-                            <Badge variant="destructive" className="gap-1">
-                              <TriangleAlert className="size-3" />
-                              {o.daysOld.replace("{days}", String(order.days_old))}
-                            </Badge>
-                          ) : null}
-                          {warned && !old ? (
-                            <Badge variant="destructive" className="gap-1">
-                              <BellRing className="size-3" />
-                              {o.warnedOn}
-                            </Badge>
-                          ) : null}
-                        </div>
-                      </div>
-
-                      {/* CONTENT: key order info */}
-                      <div className="grid gap-1.5 rounded-xl border bg-muted/40 p-3 text-sm">
-                        <div className="flex items-center justify-between gap-3">
-                          <span className="text-muted-foreground flex items-center gap-1.5">
-                            <ShoppingBasket className="size-3.5" />
-                            {o.basketsLabel}
-                          </span>
-                          <span className="font-medium tabular-nums">
-                            {(order.order_items ?? [])
-                              .flatMap((item) => item.basket_numbers ?? [])
-                              .join(", ") || "—"}
-                          </span>
-                        </div>
-                        <div className="flex items-center justify-between gap-3">
-                          <span className="text-muted-foreground flex items-center gap-1.5">
-                            <CalendarDays className="size-3.5" />
-                            {o.createdAt}
-                          </span>
-                          <span className="font-medium tabular-nums">
-                            {new Date(order.created_at).toLocaleDateString(
-                              dict.branches.dateLocale || "ar-MA",
-                              {
-                                day: "2-digit",
-                                month: "2-digit",
-                                year: "numeric",
-                              }
-                            )}
-                          </span>
-                        </div>
-                        {lateEnabled && order.pickup_at ? (
-                          <div className="flex items-center justify-between gap-3">
-                            <span className="text-muted-foreground flex items-center gap-1.5">
-                              <Clock className="size-3.5" />
-                              {o.pickupInfo}
-                            </span>
-                            <span
-                              className={
-                                order.is_late
-                                  ? "text-destructive font-medium tabular-nums"
-                                  : "font-medium tabular-nums"
-                              }
-                            >
-                              {formatDateTime(dict, order.pickup_at)}
-                            </span>
-                          </div>
-                        ) : null}
-                        <div className="flex items-center justify-between gap-3 border-t border-border/60 pt-1.5">
-                          <span className="text-muted-foreground">{o.totalAmount}</span>
-                          <span className="flex items-baseline gap-1 font-bold tabular-nums">
-                            {formatMoney(dict, order.total_price)}
-                            <span className="text-muted-foreground text-xs font-normal">
-                              {o.currency}
-                            </span>
-                          </span>
-                        </div>
-                      </div>
-
-                      {old ? (
-                        <div className="rounded-xl border border-destructive/40 bg-destructive/10 p-3 text-sm">
-                          <p className="text-destructive flex items-center gap-1.5 font-semibold">
-                            <TriangleAlert className="size-4" />
-                            {o.warnAmountInfo
-                              .replace("{amount}", String(storageWarningAmount(order.days_old)))
-                              .replace("{currency}", o.currency)}
-                          </p>
-                          <p className="text-muted-foreground mt-0.5 text-xs">
-                            {o.warnStoragePolicy
-                              .replace("{amount}", String(storageWarningAmount(order.days_old)))
-                              .replace("{currency}", o.currency)}
-                          </p>
-                        </div>
-                      ) : null}
-
-                      {/* BOTTOM ACTION BAR */}
-                      <div
-                        className="flex flex-wrap items-center gap-2 border-t pt-3"
-                        onClick={(e) => e.stopPropagation()}
-                      >
-                        <Button
-                          variant="outline"
-                          size="lg"
-                          className="h-10 px-4"
-                          onClick={() => setDetailOrder(order)}
-                        >
-                          <Eye />
-                          {o.details}
-                        </Button>
-                        <Button variant="outline" size="lg" className="h-10 px-4" asChild>
-                          <Link href={`/branch/orders/new?edit=${order.id}`}>
-                            <Pencil />
-                            {o.edit}
-                          </Link>
-                        </Button>
-                        {phone ? (
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              className="h-10 border-transparent bg-blue-600 text-white shadow-sm shadow-blue-600/25 hover:bg-blue-700 hover:text-white sm:h-9"
-                              asChild
-                            >
-                              <a href={`tel:${phone.replace(/\s+/g, "")}`}>
-                                <Phone />
-                                {o.call}
-                              </a>
-                            </Button>
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              className="h-10 border-transparent bg-[#25D366] text-white shadow-sm shadow-emerald-600/25 hover:bg-[#1DB954] hover:text-white sm:h-9"
-                              asChild
-                            >
-                              <a
-                                href={buildWhatsAppUrl(
-                                  regularizePhone(phone),
-                                  smsBody(order)
-                                )}
-                                target="_blank"
-                                rel="noreferrer"
-                              >
-                                <MessageCircle />
-                                {o.whatsapp}
-                              </a>
-                            </Button>
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              className="h-10 border-transparent bg-violet-600 text-white shadow-sm shadow-violet-600/25 hover:bg-violet-700 hover:text-white sm:h-9"
-                              onClick={() => setToSms(order)}
-                            >
-                              <Smartphone />
-                              {o.sendSms}
-                            </Button>
-                          </div>
-                        ) : null}
-                        {old ? (
-                          <Button
-                            variant={warned ? "outline" : "destructive"}
-                            size="lg"
-                            className="h-10 px-4"
-                            onClick={() => setToWarn(order)}
-                          >
-                            <BellRing />
-                            {warned ? o.alreadyWarnedReset : o.warnCustomer}
-                          </Button>
-                        ) : null}
-                        {!orderIsFinished(order.status) ? (
-                          <Button
-                            variant="success"
-                            size="lg"
-                            className="h-10 px-4 bg-emerald-600 hover:bg-emerald-700 text-emerald-50"
-                            onClick={() => setToFinish(order)}
-                          >
-                            <CheckCircle2 />
-                            {o.markFinished}
-                          </Button>
-                        ) : null}
-                      </div>
-                    </div>
-                  );
-                })}
+                {data.orders.map((order) => (
+                  <OrderCard
+                    key={order.id}
+                    dict={dict}
+                    order={order}
+                    lateEnabled={lateEnabled}
+                    smsBody={smsBody(order)}
+                    onOpen={() => setDetailOrder(order)}
+                    onWarn={() => setToWarn(order)}
+                    onFinish={() => setToFinish(order)}
+                    onSms={() => setToSms(order)}
+                  />
+                ))}
               </div>
             )}
 
@@ -889,119 +592,18 @@ export function OrdersList({
         </Card>
       )}
 
-      <AlertDialog
-        open={toWarn !== null}
-        onOpenChange={(open) => !open && !warning && setToWarn(null)}
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle className="flex items-center gap-2 text-destructive">
-              <TriangleAlert />
-              {toWarn
-                ? o.warnCustomerTitle
-                    .replace("{days}", String(toWarn.days_old))
-                    .replace("{number}", toWarn.order_number.toString())
-                : ""}
-            </AlertDialogTitle>
-            <AlertDialogDescription>{o.warnCustomerDescription}</AlertDialogDescription>
-          </AlertDialogHeader>
-
-          {toWarn ? (
-            <div className="grid gap-2">
-              <div className="rounded-xl border border-destructive/40 bg-destructive/10 p-3">
-                <p className="flex items-center justify-between text-sm font-medium">
-                  <span>{o.storageFee}</span>
-                  <span className="text-destructive font-bold tabular-nums" dir="ltr">
-                    +{storageWarningAmount(toWarn.days_old)} {o.currency}
-                  </span>
-                </p>
-                <p className="text-muted-foreground mt-1 text-xs">
-                  {o.warnStoragePolicy
-                    .replace("{amount}", String(storageWarningAmount(toWarn.days_old)))
-                    .replace("{currency}", o.currency)}
-                </p>
-              </div>
-              <div className="grid gap-1.5">
-                <div className="flex items-center justify-between gap-2">
-                  <p className="text-muted-foreground text-xs">
-                    {o.warnLangLabel}
-                  </p>
-                  <div className="flex gap-1">
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant={warnLang === "ar" ? "default" : "outline"}
-                      className="h-8 px-3"
-                      onClick={() => setWarnLang("ar")}
-                    >
-                      {o.warnLangAr}
-                    </Button>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant={warnLang === "fr" ? "default" : "outline"}
-                      className="h-8 px-3"
-                      onClick={() => setWarnLang("fr")}
-                    >
-                      {o.warnLangFr}
-                    </Button>
-                  </div>
-                </div>
-                <div className="rounded-xl border bg-muted/50 p-3 text-xs leading-relaxed">
-                  {warnBody(toWarn)}
-                </div>
-              </div>
-              {toWarn.customer_warned_at ? (
-                <p className="text-muted-foreground flex items-center gap-1.5 text-xs">
-                  <BellRing className="size-3.5" />
-                  {o.warnedOn}: {formatDateTime(dict, toWarn.customer_warned_at)}
-                </p>
-              ) : null}
-              {toWarn.customers?.phone ? (
-                <div className="grid gap-2 border-t pt-2">
-                  <p className="text-muted-foreground text-xs">
-                    {o.warnSendHint}
-                  </p>
-                  <div className="flex flex-wrap gap-2">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      disabled={warning}
-                      className="h-9 border-transparent bg-[#25D366] text-white shadow-sm shadow-emerald-600/25 hover:bg-[#1DB954] hover:text-white"
-                      onClick={handleWarnWhatsApp}
-                    >
-                      <MessageCircle />
-                      {o.whatsapp}
-                    </Button>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      disabled={warning}
-                      className="h-9 border-transparent bg-violet-600 text-white shadow-sm shadow-violet-600/25 hover:bg-violet-700 hover:text-white"
-                      onClick={() => setWarnSms(true)}
-                    >
-                      <Smartphone />
-                      {o.sendSms}
-                    </Button>
-                  </div>
-                </div>
-              ) : null}
-            </div>
-          ) : null}
-
-          <AlertDialogFooter className="flex-row gap-2 sm:flex-row sm:justify-end">
-            <AlertDialogCancel disabled={warning}>{o.cancel}</AlertDialogCancel>
-            <AlertDialogAction
-              variant="destructive"
-              disabled={warning}
-              onClick={handleWarn}
-            >
-              {warning ? <Loader2 className="animate-spin" /> : <BellRing />}
-              {toWarn?.customer_warned_at ? o.alreadyWarnedReset : o.warnConfirm}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <WarnCustomerDialog
+        dict={dict}
+        order={toWarn}
+        warning={warning}
+        warnLang={warnLang}
+        warnBody={toWarn ? warnBody(toWarn, warnLang) : ""}
+        onClose={() => setToWarn(null)}
+        onLangChange={setWarnLang}
+        onWhatsApp={handleWarnWhatsApp}
+        onSms={() => setWarnSms(true)}
+        onConfirm={handleWarn}
+      />
 
       <AlertDialog
         open={warnSms}
@@ -1061,64 +663,15 @@ export function OrdersList({
         </AlertDialogContent>
       </AlertDialog>
 
-      <AlertDialog
-        open={toFinish !== null}
-        onOpenChange={(open) => !open && !finishing && setToFinish(null)}
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle className="flex items-center gap-2">
-              <CheckCircle2 className="text-emerald-600 dark:text-emerald-400" />
-              {toFinish
-                ? o.markFinishedTitle.replace(
-                    "{number}",
-                    toFinish.order_number.toString()
-                  )
-                : ""}
-            </AlertDialogTitle>
-            <AlertDialogDescription>
-              {o.markFinishedDescription}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-
-          {toFinish ? (
-            <div className="grid gap-1.5 rounded-xl border bg-muted/50 p-3 text-sm">
-              <div className="flex items-center justify-between gap-3">
-                <span className="text-muted-foreground">{o.customer}</span>
-                <span className="font-medium break-words text-end">
-                  {toFinish.customers
-                    ? toFinish.customers.name
-                    : o.customerIdRequired}
-                </span>
-              </div>
-              <div className="flex items-center justify-between gap-3 border-t border-border/60 pt-1.5">
-                <span className="text-muted-foreground">{o.totalAmount}</span>
-                <span className="font-bold tabular-nums" dir="ltr">
-                  {formatMoney(dict, toFinish.total_price)} {o.currency}
-                </span>
-              </div>
-            </div>
-          ) : null}
-
-          <AlertDialogFooter className="flex-row gap-2 sm:flex-row sm:justify-end">
-            <AlertDialogCancel disabled={finishing}>{o.cancel}</AlertDialogCancel>
-            <AlertDialogAction
-              variant="success"
-              disabled={finishing}
-              onClick={() => {
-                if (toFinish) handleMarkFinished(toFinish);
-              }}
-            >
-              {finishing ? (
-                <Loader2 className="animate-spin" />
-              ) : (
-                <CheckCircle2 />
-              )}
-              {o.markFinished}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <FinishOrderDialog
+        dict={dict}
+        order={toFinish}
+        finishing={finishing}
+        onClose={() => setToFinish(null)}
+        onConfirm={() => {
+          if (toFinish) handleMarkFinished(toFinish);
+        }}
+      />
 
       <AlertDialog
         open={toSms !== null}
@@ -1172,35 +725,29 @@ export function OrdersList({
         </AlertDialogContent>
       </AlertDialog>
 
-      <Dialog
-        open={detailOrder !== null}
-        onOpenChange={(open) => !open && setDetailOrder(null)}
-      >
-        <DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-lg">
-          {detailOrder ? (
-            <OrderDetailContent
-              dict={dict}
-              order={detailOrder}
-              lateEnabled={lateEnabled}
-              onMarkFinished={() => {
-                setDetailOrder(null);
-                setToFinish(detailOrder);
-              }}
-              finishing={finishing}
-              smsBody={smsBody(detailOrder)}
-              employeePhone={
-                detailOrder.employees
-                  ? employeePhones[detailOrder.employees.name] ?? null
-                  : null
-              }
-              onWarn={() => {
-                setDetailOrder(null);
-                setToWarn(detailOrder);
-              }}
-            />
-          ) : null}
-        </DialogContent>
-      </Dialog>
+      <OrderDetailDialog
+        dict={dict}
+        order={detailOrder}
+        lateEnabled={lateEnabled}
+        finishing={finishing}
+        smsBody={detailOrder ? smsBody(detailOrder) : ""}
+        employeePhone={
+          detailOrder?.employees
+            ? employeePhones[detailOrder.employees.name] ?? null
+            : null
+        }
+        onClose={() => setDetailOrder(null)}
+        onMarkFinished={() => {
+          if (!detailOrder) return;
+          setDetailOrder(null);
+          setToFinish(detailOrder);
+        }}
+        onWarn={() => {
+          if (!detailOrder) return;
+          setDetailOrder(null);
+          setToWarn(detailOrder);
+        }}
+      />
 
       <Dialog open={prefOpen} onOpenChange={setPrefOpen}>
         <DialogContent className="sm:max-w-sm">
@@ -1249,361 +796,3 @@ export function OrdersList({
   );
 }
 
-function OrderDetailContent({
-  dict,
-  order,
-  lateEnabled,
-  onMarkFinished,
-  finishing,
-  smsBody,
-  employeePhone,
-  onWarn,
-}: {
-  dict: Dict;
-  order: Order;
-  lateEnabled: boolean;
-  onMarkFinished: () => void;
-  finishing: boolean;
-  smsBody: string;
-  employeePhone: string | null;
-  onWarn: () => void;
-}) {
-  const o = dict.orders;
-  const statusVariant = STATUS_VARIANTS[order.status] ?? "outline";
-  const statusLabel =
-    (o.statuses as Record<string, string>)[order.status] ?? order.status;
-  const phone = order.customers?.phone;
-  const paymentLabel = (method: string | null) =>
-    method === "card"
-      ? o.paymentMethodCard
-      : method === "other"
-        ? o.paymentMethodOther
-        : o.paymentMethodCash;
-  const old = order.is_old;
-  const warned = order.customer_warned_at !== null;
-  const warningAmount = storageWarningAmount(order.days_old);
-
-  return (
-    <>
-      <DialogHeader>
-        <DialogTitle className="flex flex-wrap items-center gap-2 text-lg">
-          <span className="font-mono">#{order.order_number}</span>
-          <Badge variant={statusVariant}>{statusLabel}</Badge>
-          {order.source === "online" ? (
-            <Badge variant="info" className="gap-1">
-              <Globe className="size-3" />
-              {o.onlineOrder}
-            </Badge>
-          ) : null}
-          <Badge variant={order.paid ? "success" : "secondary"}>
-            {order.paid ? o.paid : o.unpaid}
-          </Badge>
-          {lateEnabled && order.is_late ? (
-            <Badge variant="destructive" className="gap-1">
-              <Clock className="size-3" />
-              {o.late}
-            </Badge>
-          ) : null}
-        </DialogTitle>
-        <div>
-          <p className="flex flex-wrap items-center gap-1.5 font-medium">
-            {order.customers ? order.customers.name : o.customerIdRequired}
-            {order.customers?.customer_number != null && (
-              <span
-                dir="ltr"
-                className="text-muted-foreground font-mono text-xs tabular-nums"
-              >
-                #{formatCustomerNumber(order.customers.customer_number)}
-              </span>
-            )}
-          </p>
-          <p className="text-muted-foreground flex items-center gap-1 text-xs">
-            <CalendarDays className="size-3.5" />
-            {formatDateTime(dict, order.created_at)}
-          </p>
-        </div>
-      </DialogHeader>
-
-      {phone ? (
-        <div className="flex flex-wrap items-center gap-2 rounded-xl bg-muted/50 p-3">
-          <span dir="ltr" className="text-start text-sm font-medium">
-            {phone}
-          </span>
-          <div className="ms-auto flex items-center gap-1.5">
-            <Button asChild variant="outline" size="sm">
-              <a href={`tel:${phone.replace(/\s+/g, "")}`}>
-                <Phone />
-                {o.call}
-              </a>
-            </Button>
-            <Button asChild variant="outline" size="sm">
-              <a
-                href={`https://wa.me/${regularizePhone(phone)}?text=${encodeURIComponent(smsBody)}`}
-                target="_blank"
-                rel="noreferrer"
-              >
-                <MessageCircle />
-                {o.whatsapp}
-              </a>
-            </Button>
-            <Button asChild variant="outline" size="sm">
-              <a
-                href={`sms:${regularizePhone(phone)}?body=${encodeURIComponent(smsBody)}`}
-                title={o.sendSms}
-              >
-                <Smartphone />
-                {o.sendSms}
-              </a>
-            </Button>
-          </div>
-        </div>
-      ) : (
-        <p className="text-muted-foreground text-sm">{o.noPhone}</p>
-      )}
-
-      {order.customer_note ? (
-        <div className="border-info/40 bg-info/10 grid gap-1 rounded-xl border p-3">
-          <p className="text-info flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide">
-            <MessageCircle className="size-3.5" />
-            {o.customerNote}
-          </p>
-          <p className="text-sm whitespace-pre-line">{order.customer_note}</p>
-        </div>
-      ) : null}
-
-      {old ? (
-        <div className="grid gap-1.5 rounded-xl border border-destructive/50 bg-destructive/10 p-3">
-          <p className="text-destructive flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide">
-            <TriangleAlert className="size-3.5" />
-            {o.warningInfoPanel}
-          </p>
-          <div className="grid gap-1 text-sm">
-            <div className="flex items-center justify-between">
-              <span className="text-muted-foreground">{o.daysOld.replace("{days}", String(order.days_old))}</span>
-              <Badge variant="destructive">{o.oldOrder}</Badge>
-            </div>
-            <div className="flex items-center justify-between">
-              <span>{o.storageFee}</span>
-              <span className="font-bold tabular-nums" dir="ltr">
-                +{warningAmount} {o.currency}
-              </span>
-            </div>
-            <p className="text-muted-foreground text-xs">{o.warnStoragePolicy.replace("{amount}", String(warningAmount)).replace("{currency}", o.currency)}</p>
-            <div className="text-muted-foreground flex items-center justify-between border-t border-destructive/30 pt-1 text-xs">
-              <span>{o.warnedOn}</span>
-              <span className="font-medium">
-                {warned
-                  ? formatDateTime(dict, order.customer_warned_at)
-                  : o.notWarnedYet}
-              </span>
-            </div>
-          </div>
-          {!warned ? (
-            <Button variant="destructive" size="sm" onClick={onWarn} className="justify-start">
-              <BellRing />
-              {o.warnCustomer}
-            </Button>
-          ) : (
-            <Button variant="outline" size="sm" onClick={onWarn} className="text-destructive justify-start hover:text-destructive">
-              <BellRing />
-              {o.alreadyWarnedReset}
-            </Button>
-          )}
-        </div>
-      ) : null}
-
-      <div className="grid gap-1.5">
-        <p className="text-muted-foreground flex items-center gap-1.5 text-xs font-medium uppercase tracking-wide">
-          <ShoppingBag className="size-3.5" />
-          {o.items} ({order.order_items?.length ?? 0})
-        </p>
-        {(order.order_items ?? []).length > 0 ? (
-          <div className="grid gap-2">
-            {(order.order_items ?? []).map((item) => (
-              <div
-                key={item.id}
-                className="flex items-start justify-between gap-3 rounded-lg border p-2.5"
-              >
-                <div className="min-w-0">
-                  <p className="truncate text-sm font-medium">{item.service_name}</p>
-                  <p className="text-muted-foreground text-xs">
-                    {o.orderTable.quantity}: {item.quantity}
-                    {item.serial_number != null
-                      ? ` · ${o.orderTable.serial}: ${item.serial_number}`
-                      : ""}
-                    {item.basket_numbers && item.basket_numbers.length > 0
-                      ? ` · ${o.orderTable.baskets}: ${item.basket_numbers.join(", ")}`
-                      : ""}
-                  </p>
-                </div>
-                <p className="shrink-0 text-sm font-semibold tabular-nums" dir="ltr">
-                  {formatMoney(dict, item.unit_price * item.quantity)}{" "}
-                  <span className="text-muted-foreground text-xs font-normal">
-                    {o.currency}
-                  </span>
-                </p>
-              </div>
-            ))}
-          </div>
-        ) : (
-          <p className="text-muted-foreground text-sm">{o.empty}</p>
-        )}
-      </div>
-
-      <div className="grid gap-1.5 rounded-xl border p-3">
-        <p className="text-muted-foreground text-xs font-medium uppercase tracking-wide">
-          {o.orderInfo}
-        </p>
-        <div className="grid grid-cols-2 gap-1 text-sm">
-          <span className="text-muted-foreground">{o.createdAt}</span>
-          <span className="text-end">{formatDateTime(dict, order.created_at)}</span>
-          {lateEnabled ? (
-            <>
-              <span className="text-muted-foreground">{o.pickupInfo}</span>
-              <span
-                className={
-                  order.is_late
-                    ? "text-destructive text-end font-medium"
-                    : "text-end"
-                }
-              >
-                {order.pickup_at
-                  ? formatDateTime(dict, order.pickup_at)
-                  : o.noPickup}
-              </span>
-            </>
-          ) : null}
-          <span className="text-muted-foreground">{o.orderNumber}</span>
-          <span className="text-end font-mono">#{order.order_number}</span>
-        </div>
-        {order.employees ? (
-          <div className="mt-1 grid grid-cols-2 gap-1 border-t border-border pt-2 text-sm">
-            <span className="text-muted-foreground flex items-center gap-1">
-              <UserRound className="size-3.5" />
-              {o.employeeInfo}
-            </span>
-            <span className="text-end">{order.employees.name}</span>
-            <span className="text-muted-foreground">{o.employeePhone}</span>
-            <span className="text-end" dir="ltr">
-              {employeePhone ? employeePhone : o.noPhone}
-            </span>
-          </div>
-        ) : null}
-      </div>
-
-      <div className="grid gap-1.5 rounded-xl border p-3">
-        <p className="text-muted-foreground text-xs font-medium uppercase tracking-wide">
-          {o.paymentInfo}
-        </p>
-        <div className="text-muted-foreground grid grid-cols-2 gap-1 text-sm">
-          <span>{o.servicesTotal}</span>
-          <span className="tabular-nums text-end" dir="ltr">
-            {formatMoney(dict, order.subtotal)} {o.currency}
-          </span>
-          {order.delivery ? (
-            <>
-              <span>{o.deliveryPriceLabel}</span>
-              <span className="tabular-nums text-end" dir="ltr">
-                {formatMoney(dict, order.delivery_price)} {o.currency}
-              </span>
-            </>
-          ) : null}
-        </div>
-        <Separator />
-        <div className="flex items-center justify-between">
-          <span className="font-medium">{o.totalAmount}</span>
-          <span className="text-lg font-bold tabular-nums" dir="ltr">
-            {formatMoney(dict, order.total_price)} {o.currency}
-          </span>
-        </div>
-        <div className="text-muted-foreground text-xs">
-          {o.paymentMethod}: {paymentLabel(order.payment_method)}
-        </div>
-      </div>
-
-      {order.delivery && (order.pickup_address || order.delivery_address) ? (
-        <div className="grid gap-2 rounded-xl border p-3 text-sm">
-          {order.pickup_address ? (
-            <div className="flex items-start gap-2">
-              <Truck className="text-muted-foreground mt-0.5 size-4 shrink-0" />
-              <div className="min-w-0">
-                <p className="font-medium">{o.pickupLocation}</p>
-                <p className="text-muted-foreground break-words">
-                  {order.pickup_address}
-                </p>
-                {(() => {
-                  const url = mapsUrl(order.pickup_lat, order.pickup_lng);
-                  return url ? (
-                    <a
-                      href={url}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="text-primary inline-flex items-center gap-1 text-xs font-medium hover:underline"
-                    >
-                      <MapPin className="size-3" />
-                      {o.viewOnMap}
-                      <ExternalLink className="size-3" />
-                    </a>
-                  ) : null;
-                })()}
-              </div>
-            </div>
-          ) : null}
-
-          {order.delivery_address ? (
-            <div className="flex items-start gap-2">
-              <MapPin className="text-muted-foreground mt-0.5 size-4 shrink-0" />
-              <div className="min-w-0">
-                <p className="font-medium">{o.deliveryInfo}</p>
-                <p className="text-muted-foreground break-words">
-                  {order.delivery_address}
-                </p>
-                {(() => {
-                  const url = mapsUrl(order.delivery_lat, order.delivery_lng);
-                  return url ? (
-                    <a
-                      href={url}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="text-primary inline-flex items-center gap-1 text-xs font-medium hover:underline"
-                    >
-                      <MapPin className="size-3" />
-                      {o.viewOnMap}
-                      <ExternalLink className="size-3" />
-                    </a>
-                  ) : null;
-                })()}
-              </div>
-            </div>
-          ) : null}
-        </div>
-      ) : null}
-
-      {order.completed_at ? (
-        <p className="text-muted-foreground flex items-center gap-1.5 text-xs">
-          <CheckCircle2 className="text-success size-3.5" />
-          {o.completedAt}: {formatDateTime(dict, order.completed_at)}
-        </p>
-      ) : null}
-
-      {!orderIsFinished(order.status) ? (
-        <DialogFooter className="flex-row justify-end gap-2">
-          <Button
-            variant="success"
-            disabled={finishing}
-            onClick={onMarkFinished}
-          >
-            {finishing ? <Loader2 className="animate-spin" /> : <CheckCircle2 />}
-            {o.markFinished}
-          </Button>
-        </DialogFooter>
-      ) : (
-        <DialogFooter className="flex-row justify-end gap-2">
-          <DialogClose asChild>
-            <Button variant="outline">{o.cancel}</Button>
-          </DialogClose>
-        </DialogFooter>
-      )}
-    </>
-  );
-}
