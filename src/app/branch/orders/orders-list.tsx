@@ -40,16 +40,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
 import { cn } from "@/lib/utils";
 import { formatMoney } from "@/lib/format";
 import type { Dict } from "@/lib/i18n/dictionaries";
@@ -72,6 +62,7 @@ import {
 
 import { OrderCard } from "./order-card";
 import { OrderDetailDialog } from "./order-detail-dialog";
+import { SendSmsDialog } from "./send-sms-dialog";
 import { WarnCustomerDialog } from "./warn-customer-dialog";
 import { FinishOrderDialog } from "./finish-order-dialog";
 import { regularizePhone, storageWarningAmount } from "./order-utils";
@@ -605,63 +596,15 @@ export function OrdersList({
         onConfirm={handleWarn}
       />
 
-      <AlertDialog
+      <SendSmsDialog
+        dict={dict}
         open={warnSms}
-        onOpenChange={(open) => !open && !warning && setWarnSms(false)}
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle className="flex items-center gap-2">
-              <Smartphone className="size-5 text-primary" />
-              {o.sendSms}
-            </AlertDialogTitle>
-            <AlertDialogDescription>
-              {o.smsConfirmDescription}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-
-          {toWarn ? (
-            <div className="grid gap-1.5">
-              <div className="grid gap-1.5 rounded-xl border bg-muted/50 p-3 text-sm">
-                <div className="flex items-center justify-between gap-3">
-                  <span className="text-muted-foreground">{o.customer}</span>
-                  <span className="font-medium break-words text-end">
-                    {toWarn.customers?.name ?? o.customerIdRequired}
-                  </span>
-                </div>
-                <div className="flex items-center justify-between gap-3 border-t border-border/60 pt-1.5">
-                  <span className="text-muted-foreground">
-                    {o.notifyPhoneLabel}
-                  </span>
-                  <span dir="ltr" className="font-medium tabular-nums text-end">
-                    {toWarn.customers?.phone}
-                  </span>
-                </div>
-              </div>
-              <div className="rounded-xl border bg-muted/50 p-3 text-xs leading-relaxed">
-                {warnBody(toWarn)}
-              </div>
-            </div>
-          ) : null}
-
-          <AlertDialogFooter className="flex-row gap-2 sm:flex-row sm:justify-end">
-            <AlertDialogCancel disabled={warning}>{o.cancel}</AlertDialogCancel>
-            <AlertDialogAction
-              variant="success"
-              className="bg-violet-600 text-white shadow-violet-600/25 hover:bg-violet-700 hover:text-white"
-              disabled={warning}
-              onClick={handleWarnSms}
-            >
-              {warning ? (
-                <Loader2 className="animate-spin" />
-              ) : (
-                <Smartphone />
-              )}
-              {warning ? o.smsSending : o.smsConfirmSend}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+        order={toWarn}
+        message={toWarn ? warnBody(toWarn) : ""}
+        sending={warning}
+        onClose={() => setWarnSms(false)}
+        onConfirm={handleWarnSms}
+      />
 
       <FinishOrderDialog
         dict={dict}
@@ -673,57 +616,15 @@ export function OrdersList({
         }}
       />
 
-      <AlertDialog
+      <SendSmsDialog
+        dict={dict}
         open={toSms !== null}
-        onOpenChange={(open) => !open && !sendingSms && setToSms(null)}
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle className="flex items-center gap-2">
-              <Smartphone className="size-5 text-primary" />
-              {o.sendSms}
-            </AlertDialogTitle>
-            <AlertDialogDescription>
-              {o.smsConfirmDescription}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-
-          {toSms ? (
-            <div className="grid gap-1.5 rounded-xl border bg-muted/50 p-3 text-sm">
-              <div className="flex items-center justify-between gap-3">
-                <span className="text-muted-foreground">{o.customer}</span>
-                <span className="font-medium break-words text-end">
-                  {toSms.customers?.name ?? o.customerIdRequired}
-                </span>
-              </div>
-              <div className="flex items-center justify-between gap-3 border-t border-border/60 pt-1.5">
-                <span className="text-muted-foreground">
-                  {o.notifyPhoneLabel}
-                </span>
-                <span dir="ltr" className="font-medium tabular-nums text-end">
-                  {toSms.customers?.phone}
-                </span>
-              </div>
-            </div>
-          ) : null}
-          <AlertDialogFooter className="flex-row gap-2 sm:flex-row sm:justify-end">
-            <AlertDialogCancel disabled={sendingSms}>{o.cancel}</AlertDialogCancel>
-            <AlertDialogAction
-              variant="success"
-              className="bg-violet-600 text-white shadow-violet-600/25 hover:bg-violet-700 hover:text-white"
-              disabled={sendingSms}
-              onClick={handleSendSms}
-            >
-              {sendingSms ? (
-                <Loader2 className="animate-spin" />
-              ) : (
-                <Smartphone />
-              )}
-              {sendingSms ? o.smsSending : o.smsConfirmSend}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+        order={toSms}
+        message={toSms ? smsBody(toSms) : ""}
+        sending={sendingSms}
+        onClose={() => setToSms(null)}
+        onConfirm={handleSendSms}
+      />
 
       <OrderDetailDialog
         dict={dict}
