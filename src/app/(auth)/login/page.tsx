@@ -1,6 +1,7 @@
 import { SignIn } from "@clerk/nextjs";
 import type { Metadata } from "next";
 import Link from "next/link";
+import { LockKeyhole } from "lucide-react";
 
 import { NoAccessNotice } from "@/components/auth/no-access-notice";
 import { redirectIfAuthenticated } from "@/lib/auth/guard";
@@ -25,35 +26,31 @@ export default async function LoginPage() {
 
   return (
     <div className="grid gap-6">
-      <div className="space-y-1.5">
-        <h1 className="font-heading text-2xl font-bold">{dict.login.title}</h1>
-        <p className="text-muted-foreground text-sm">
-          {dict.login.description}
-        </p>
+      <div className="flex items-center gap-3">
+        <span className="bg-primary/10 text-primary ring-primary/15 grid size-11 shrink-0 place-items-center rounded-2xl ring-1">
+          <LockKeyhole className="size-5" />
+        </span>
+        <span className="from-border via-border h-px flex-1 bg-gradient-to-r to-transparent" />
+        <span className="border-border/70 bg-muted/50 text-muted-foreground rounded-full border px-2.5 py-1 text-[10px] font-semibold tracking-[0.14em] uppercase">
+          {dict.authShell.loginBadge}
+        </span>
       </div>
+
       <SignIn
         routing="hash"
         signUpUrl="/sign-up"
         fallbackRedirectUrl="/"
-        appearance={{
-          elements: {
-            rootBox: "w-full",
-            card: "shadow-none border-0 bg-transparent p-0",
-            headerTitle: "hidden",
-            headerSubtitle: "hidden",
-            footer: "hidden",
-          },
-        }}
       />
-      <p className="text-muted-foreground text-center text-sm">
+
+      <div className="border-border/70 text-muted-foreground border-t pt-5 text-center text-sm">
         {dict.login.noAccount}{" "}
         <Link
           href="/sign-up"
-          className="text-primary font-medium hover:underline"
+          className="text-primary font-semibold hover:underline"
         >
           {dict.login.signUp}
         </Link>
-      </p>
+      </div>
     </div>
   );
 }

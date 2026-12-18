@@ -8,10 +8,15 @@ export const ar = {
   locale: "ar",
   brand: "دار الغسيل",
   authShell: {
+    badge: "منصة إدارة المغاسل",
+    backHome: "العودة إلى الرئيسية",
+    loginBadge: "دخول آمن",
+    signUpBadge: "حساب جديد",
+    footerNote: "نظام إدارة المغاسل",
     tagline: "إدارة مغاسل منصتان، بسلاسة واحترافية",
     subtagline: "نظام واحد يغطي الطلبات، الحضور، والمحاسبة",
     secure: "دخول آمن ومشفّر",
-    fast: "تسجيل للدخول بتعريف الموظف",
+    fast: "تسجيل الدخول بتعريف الموظف",
     smart: "تتبع يومي للرصيد والمصروفات",
   },
   login: {
@@ -38,6 +43,7 @@ export const ar = {
       "أنشئ حسابك بالبريد الإلكتروني، ثم أنشئ مؤسستك للبدء.",
     haveAccount: "لديك حساب بالفعل؟",
     signIn: "تسجيل الدخول",
+    passwordPlaceholder: "أدخل كلمة المرور",
   },
   onboarding: {
     title: "أنشئ مؤسستك",
@@ -1613,6 +1619,11 @@ export const dictionaries: Record<SupportedLang, Dict> = {
     locale: "fr",
     brand: "La Maison du Lavage",
     authShell: {
+      badge: "Plateforme de gestion de laverie",
+      backHome: "Retour à l'accueil",
+      loginBadge: "Connexion sécurisée",
+      signUpBadge: "Nouveau compte",
+      footerNote: "Système de gestion de laverie",
       tagline: "Gérez vos laveries avec fluidité et professionnalisme",
       subtagline: "Un seul système pour les commandes, les présences et la comptabilité",
       secure: "Connexion sécurisée",
@@ -1644,6 +1655,7 @@ export const dictionaries: Record<SupportedLang, Dict> = {
         "Créez votre compte avec votre adresse e-mail, puis créez votre organisation pour commencer.",
       haveAccount: "Vous avez déjà un compte ?",
       signIn: "Se connecter",
+      passwordPlaceholder: "Saisissez votre mot de passe",
     },
     onboarding: {
       title: "Créez votre organisation",

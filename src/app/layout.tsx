@@ -5,6 +5,7 @@ import { Cairo } from "next/font/google";
 import { Toaster } from "@/components/ui/sonner";
 import { AppSplash } from "@/components/ui/app-splash";
 import { getDict, getLang } from "@/lib/i18n/get-dictionary";
+import { clerkAppearance } from "@/lib/auth/clerk-appearance";
 import "./globals.css";
 
 const cairo = Cairo({
@@ -42,19 +43,40 @@ export default async function RootLayout({
   children: React.ReactNode;
 }) {
   const [dict, lang] = await Promise.all([getDict(), getLang()]);
+  const baseLocalization = lang === "fr" ? frFR : arSA;
+  const localization = {
+    ...baseLocalization,
+    signIn: {
+      ...baseLocalization.signIn,
+      start: {
+        ...baseLocalization.signIn?.start,
+        title: dict.login.title,
+        subtitle: dict.login.description,
+      },
+    },
+    signUp: {
+      ...baseLocalization.signUp,
+      start: {
+        ...baseLocalization.signUp?.start,
+        title: dict.signUp.title,
+        subtitle: dict.signUp.description,
+      },
+    },
+    formFieldInputPlaceholder__emailAddress: dict.login.emailPlaceholder,
+    formFieldInputPlaceholder__emailAddressOrUsername:
+      dict.login.emailPlaceholder,
+    formFieldInputPlaceholder__password: dict.login.passwordPlaceholder,
+    formFieldInputPlaceholder__signUpPassword:
+      dict.signUp.passwordPlaceholder,
+  };
 
   return (
     <ClerkProvider
-      localization={lang === "fr" ? frFR : arSA}
+      localization={localization}
       signInUrl="/login"
       signUpUrl="/sign-up"
       afterSignOutUrl="/"
-      appearance={{
-        variables: {
-          colorPrimary: "#2563eb",
-          fontFamily: "var(--font-cairo)",
-        },
-      }}
+      appearance={clerkAppearance}
     >
       <html
         lang={lang}

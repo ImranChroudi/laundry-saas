@@ -1,6 +1,7 @@
 import { SignUp } from "@clerk/nextjs";
 import type { Metadata } from "next";
 import Link from "next/link";
+import { UserPlus } from "lucide-react";
 
 import { redirectIfAuthenticated } from "@/lib/auth/guard";
 import { getDict } from "@/lib/i18n/get-dictionary";
@@ -27,32 +28,31 @@ export default async function SignUpPage() {
 
   return (
     <div className="grid gap-6">
-      <div className="space-y-1.5">
-        <h1 className="font-heading text-2xl font-bold">{dict.signUp.title}</h1>
-        <p className="text-muted-foreground text-sm">
-          {dict.signUp.description}
-        </p>
+      <div className="flex items-center gap-3">
+        <span className="bg-primary/10 text-primary ring-primary/15 grid size-11 shrink-0 place-items-center rounded-2xl ring-1">
+          <UserPlus className="size-5" />
+        </span>
+        <span className="from-border via-border h-px flex-1 bg-gradient-to-r to-transparent" />
+        <span className="border-border/70 bg-muted/50 text-muted-foreground rounded-full border px-2.5 py-1 text-[10px] font-semibold tracking-[0.14em] uppercase">
+          {dict.authShell.signUpBadge}
+        </span>
       </div>
+
       <SignUp
         routing="hash"
         signInUrl="/login"
         fallbackRedirectUrl="/onboarding"
-        appearance={{
-          elements: {
-            rootBox: "w-full",
-            card: "shadow-none border-0 bg-transparent p-0",
-            headerTitle: "hidden",
-            headerSubtitle: "hidden",
-            footer: "hidden",
-          },
-        }}
       />
-      <p className="text-muted-foreground text-center text-sm">
+
+      <div className="border-border/70 text-muted-foreground border-t pt-5 text-center text-sm">
         {dict.signUp.haveAccount}{" "}
-        <Link href="/login" className="text-primary font-medium hover:underline">
+        <Link
+          href="/login"
+          className="text-primary font-semibold hover:underline"
+        >
           {dict.signUp.signIn}
         </Link>
-      </p>
+      </div>
     </div>
   );
 }
