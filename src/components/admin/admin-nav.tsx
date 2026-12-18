@@ -6,6 +6,7 @@ import {
   Building2,
   CalendarCheck,
   ClipboardList,
+  CreditCard,
   Hash,
   LayoutDashboard,
   Package,
@@ -99,6 +100,11 @@ const NAV_GROUPS = (dict: Dict): NavGroup[] => [
         icon: SlidersHorizontal,
       },
       {
+        href: "/admin/billing",
+        label: dict.common.navBilling,
+        icon: CreditCard,
+      },
+      {
         href: "/super-admin",
         label: dict.common.navSuperAdmin,
         icon: ShieldCheck,
@@ -189,6 +195,8 @@ export function AdminNav({
       case "/admin/employees":
       case "/admin/features":
         return canOperate(role);
+      case "/admin/billing":
+        return role === ROLE.ADMIN || role === ROLE.ACCOUNTANT;
       case "/admin/store":
         return canOperate(role) && enabled.has("online_store");
       case "/admin/products":

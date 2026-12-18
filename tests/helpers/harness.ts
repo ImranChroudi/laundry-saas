@@ -28,6 +28,8 @@ export const mockFns = {
   getSupabase: vi.fn(),
   createServiceClient: vi.fn(),
   revalidatePath: vi.fn(),
+  requireAdmin: vi.fn(),
+  requireSuperAdmin: vi.fn(),
 };
 
 export type BranchSessionFixture = {

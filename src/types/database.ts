@@ -1007,6 +1007,13 @@ export type Database = {
           slug: string;
           subscription_status: string;
           plan_id: string | null;
+          trial_ends_at: string | null;
+          current_period_start: string | null;
+          current_period_end: string | null;
+          grace_ends_at: string | null;
+          billing_currency: string;
+          pending_plan_id: string | null;
+          pending_plan_effective_at: string | null;
           created_at: string;
         };
         Insert: {
@@ -1015,6 +1022,13 @@ export type Database = {
           slug: string;
           subscription_status?: string;
           plan_id?: string | null;
+          trial_ends_at?: string | null;
+          current_period_start?: string | null;
+          current_period_end?: string | null;
+          grace_ends_at?: string | null;
+          billing_currency?: string;
+          pending_plan_id?: string | null;
+          pending_plan_effective_at?: string | null;
           created_at?: string;
         };
         Update: {
@@ -1023,6 +1037,13 @@ export type Database = {
           slug?: string;
           subscription_status?: string;
           plan_id?: string | null;
+          trial_ends_at?: string | null;
+          current_period_start?: string | null;
+          current_period_end?: string | null;
+          grace_ends_at?: string | null;
+          billing_currency?: string;
+          pending_plan_id?: string | null;
+          pending_plan_effective_at?: string | null;
           created_at?: string;
         };
         Relationships: [
@@ -1100,6 +1121,158 @@ export type Database = {
             isOneToOne: false;
             referencedRelation: "organizations";
             referencedColumns: ["id"],
+          },
+        ];
+      };
+      billing_payments: {
+        Row: {
+          id: string;
+          organization_id: string;
+          plan_id: string;
+          status: "pending" | "completed" | "failed" | "refunded";
+          amount_mad: number;
+          amount_usd: number;
+          fx_rate: number;
+          paypal_order_id: string | null;
+          paypal_capture_id: string | null;
+          paypal_payer_id: string | null;
+          paypal_status: string | null;
+          period_start: string | null;
+          period_end: string | null;
+          failure_reason: string | null;
+          created_by: string | null;
+          created_at: string;
+          completed_at: string | null;
+        };
+        Insert: {
+          id?: string;
+          organization_id: string;
+          plan_id: string;
+          status?: "pending" | "completed" | "failed" | "refunded";
+          amount_mad: number;
+          amount_usd: number;
+          fx_rate: number;
+          paypal_order_id?: string | null;
+          paypal_capture_id?: string | null;
+          paypal_payer_id?: string | null;
+          paypal_status?: string | null;
+          period_start?: string | null;
+          period_end?: string | null;
+          failure_reason?: string | null;
+          created_by?: string | null;
+          created_at?: string;
+          completed_at?: string | null;
+        };
+        Update: {
+          id?: string;
+          organization_id?: string;
+          plan_id?: string;
+          status?: "pending" | "completed" | "failed" | "refunded";
+          amount_mad?: number;
+          amount_usd?: number;
+          fx_rate?: number;
+          paypal_order_id?: string | null;
+          paypal_capture_id?: string | null;
+          paypal_payer_id?: string | null;
+          paypal_status?: string | null;
+          period_start?: string | null;
+          period_end?: string | null;
+          failure_reason?: string | null;
+          created_by?: string | null;
+          created_at?: string;
+          completed_at?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "billing_payments_organization_id_fkey";
+            columns: ["organization_id"];
+            isOneToOne: false;
+            referencedRelation: "organizations";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "billing_payments_plan_id_fkey";
+            columns: ["plan_id"];
+            isOneToOne: false;
+            referencedRelation: "plans";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      paypal_webhook_events: {
+        Row: {
+          event_id: string;
+          event_type: string;
+          resource_id: string | null;
+          payload: Json;
+          status: "received" | "processed" | "failed" | "ignored";
+          error: string | null;
+          received_at: string;
+          processed_at: string | null;
+        };
+        Insert: {
+          event_id: string;
+          event_type: string;
+          resource_id?: string | null;
+          payload: Json;
+          status?: "received" | "processed" | "failed" | "ignored";
+          error?: string | null;
+          received_at?: string;
+          processed_at?: string | null;
+        };
+        Update: {
+          event_id?: string;
+          event_type?: string;
+          resource_id?: string | null;
+          payload?: Json;
+          status?: "received" | "processed" | "failed" | "ignored";
+          error?: string | null;
+          received_at?: string;
+          processed_at?: string | null;
+        };
+        Relationships: [];
+      };
+      billing_audit_log: {
+        Row: {
+          id: string;
+          organization_id: string | null;
+          actor_profile_id: string | null;
+          actor_role: string | null;
+          action: string;
+          before: Json | null;
+          after: Json | null;
+          metadata: Json;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          organization_id?: string | null;
+          actor_profile_id?: string | null;
+          actor_role?: string | null;
+          action: string;
+          before?: Json | null;
+          after?: Json | null;
+          metadata?: Json;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          organization_id?: string | null;
+          actor_profile_id?: string | null;
+          actor_role?: string | null;
+          action?: string;
+          before?: Json | null;
+          after?: Json | null;
+          metadata?: Json;
+          created_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "billing_audit_log_organization_id_fkey";
+            columns: ["organization_id"];
+            isOneToOne: false;
+            referencedRelation: "organizations";
+            referencedColumns: ["id"];
           },
         ];
       };
@@ -1222,6 +1395,16 @@ export type Database = {
     };
     Views: Record<string, never>;
     Functions: {
+      complete_billing_payment: {
+        Args: {
+          p_payment_id: string;
+          p_capture_id: string;
+          p_payer_id?: string | null;
+          p_paypal_status?: string | null;
+          p_audit_actor?: string | null;
+        };
+        Returns: Json;
+      };
       verify_login_code: {
         Args: { p_user_id: string; p_code: string };
         Returns: Json;

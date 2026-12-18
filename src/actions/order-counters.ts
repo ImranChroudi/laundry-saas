@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import {
   buildAdminAccess,
   canAccessBranch,
+  getProfileBillingEvaluation,
   getSessionProfile,
   type AdminUser,
 } from "@/lib/auth/guard";
@@ -59,6 +60,7 @@ export async function increaseOrderCounterAction(
       organization_id: session.profile.organization_id,
     },
     access,
+    billing: getProfileBillingEvaluation(session.profile),
   };
   if (!canAccessBranch(admin, parsed.data.branch_id)) {
     return { ok: false, error: dict.branchDetail.notAuthorized };

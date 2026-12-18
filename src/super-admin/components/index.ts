@@ -4,6 +4,7 @@
  * Keep client components behind this barrel so route files only import from
  * `@/super-admin` (server) and `@/super-admin/components` (UI).
  */
+export { BillingAdminPanel } from "./billing-admin-panel";
 export { OrganizationsPanel } from "./organizations-panel";
 export { PlansPanel } from "./plans-panel";
 export { UsersOverview } from "./users-overview";

@@ -10,6 +10,7 @@ export function DashboardShell({
   profileName,
   nav,
   mobileMenu,
+  banner,
   children,
 }: {
   dict: Dict;
@@ -17,6 +18,8 @@ export function DashboardShell({
   nav: React.ReactNode;
   /** Optional header button that opens the mobile navigation. */
   mobileMenu?: React.ReactNode;
+  /** Optional alert strip rendered below the header (e.g. grace banner). */
+  banner?: React.ReactNode;
   children: React.ReactNode;
 }) {
   return (
@@ -35,6 +38,7 @@ export function DashboardShell({
           <img src="/logo.png" alt={dict.brand} className="w-[120px]"/>
         </div>
       </header>
+      {banner}
       <div className="flex flex-1">
         {nav}
         <main className="mx-auto w-full max-w-6xl flex-1 p-4 pb-24 sm:p-6 sm:pb-24 lg:pb-6">

@@ -4,6 +4,9 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
 import { requireSuperAdmin } from "@/lib/auth/guard";
+import { addBillingMonth } from "@/lib/billing/currency";
+import { addDays } from "@/lib/billing/state";
+import { writeBillingAudit } from "@/lib/billing/service";
 import { getDict } from "@/lib/i18n/get-dictionary";
 import { createServiceClient } from "@/lib/supabase/service";
 
@@ -19,9 +22,9 @@ const setActiveSchema = z.object({
 /**
  * Activate / deactivate a tenant.
  *
- * `paused` is the schema's deactivated state; users of a paused organization
- * are rejected by the auth guard (super admins are exempt so they can always
- * restore it).
+ * `paused` is the schema's deactivated state. Activating manually grants a
+ * fresh paid period (manual override) so the billing clock does not keep an
+ * organization blocked. Every toggle is written to the billing audit log.
  */
 export async function setOrganizationActiveAction(
   input: unknown
@@ -45,7 +48,9 @@ export async function setOrganizationActiveAction(
 
   const { data: organization, error: lookupError } = await service
     .from("organizations")
-    .select("id")
+    .select(
+      "id, subscription_status, plan_id, current_period_end, grace_ends_at, pending_plan_id"
+    )
     .eq("id", parsed.data.id)
     .maybeSingle();
 
@@ -53,16 +58,42 @@ export async function setOrganizationActiveAction(
     return { ok: false, error: dict.organizations.genericError };
   }
 
+  const now = new Date();
+  const nextPeriodEnd = parsed.data.active ? addBillingMonth(now) : null;
+  const patch = parsed.data.active
+    ? {
+        subscription_status: "active",
+        trial_ends_at: null,
+        current_period_start: now.toISOString(),
+        current_period_end: nextPeriodEnd!.toISOString(),
+        grace_ends_at: addDays(nextPeriodEnd!, 5).toISOString(),
+      }
+    : { subscription_status: "paused" };
+
   const { error: updateError } = await service
     .from("organizations")
-    .update({ subscription_status: parsed.data.active ? "active" : "paused" })
+    .update(patch)
     .eq("id", parsed.data.id);
 
   if (updateError) {
     return { ok: false, error: dict.organizations.genericError };
   }
 
+  await writeBillingAudit({
+    organizationId: organization.id,
+    actorProfileId: session.profile.id,
+    actorRole: session.profile.role,
+    action: parsed.data.active ? "subscription.manually_activated" : "subscription.manually_paused",
+    before: {
+      subscription_status: organization.subscription_status,
+      current_period_end: organization.current_period_end,
+      grace_ends_at: organization.grace_ends_at,
+    },
+    after: patch,
+  });
+
   revalidatePath("/super-admin");
   revalidatePath("/super-admin/organizations");
+  revalidatePath("/super-admin/billing");
   return { ok: true };
 }

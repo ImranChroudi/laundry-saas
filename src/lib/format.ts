@@ -11,6 +11,18 @@ export function formatMoney(dict: Dict, amount: number): string {
   }
 }
 
+/** USD amount charged through PayPal (converted from the MAD plan price). */
+export function formatUsd(dict: Dict, amount: number): string {
+  try {
+    return new Intl.NumberFormat(dict.branches.dateLocale, {
+      style: "currency",
+      currency: "USD",
+    }).format(amount);
+  } catch {
+    return `${Number(amount).toFixed(2)} USD`;
+  }
+}
+
 /** Time-of-day for attendance logs; empty string for null ISO values. */
 export function formatTime(dict: Dict, iso: string | null): string {
   if (!iso) return "";

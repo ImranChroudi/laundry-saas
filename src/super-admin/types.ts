@@ -43,3 +43,58 @@ export type SuperAdminOverview = {
   users: UserOverview[];
   plans: PlanOverview[];
 };
+
+export type AdminBillingOrganization = {
+  id: string;
+  name: string;
+  slug: string;
+  subscriptionStatus: string;
+  phase: "trial" | "active" | "grace" | "blocked";
+  dueAt: string | null;
+  graceEndsAt: string | null;
+  daysLeftInGrace: number | null;
+  planId: string | null;
+  planName: string | null;
+  planPriceMad: number | null;
+  planPriceUsd: number | null;
+  pendingPlanId: string | null;
+  pendingPlanName: string | null;
+  pendingEffectiveAt: string | null;
+  trialEndsAt: string | null;
+  periodStart: string | null;
+  periodEnd: string | null;
+  createdAt: string;
+};
+
+export type AdminBillingPayment = {
+  id: string;
+  organizationId: string;
+  organizationName: string;
+  planId: string;
+  planName: string;
+  status: "pending" | "completed" | "failed" | "refunded";
+  amountMad: number;
+  amountUsd: number;
+  paypalOrderId: string | null;
+  paypalCaptureId: string | null;
+  createdAt: string;
+  completedAt: string | null;
+  failureReason: string | null;
+};
+
+export type AdminBillingAuditEntry = {
+  id: string;
+  organizationId: string | null;
+  organizationName: string | null;
+  actorRole: string | null;
+  action: string;
+  createdAt: string;
+  metadata: Record<string, unknown>;
+};
+
+export type SuperAdminBillingData = {
+  organizations: AdminBillingOrganization[];
+  payments: AdminBillingPayment[];
+  audit: AdminBillingAuditEntry[];
+  plans: PlanOverview[];
+};

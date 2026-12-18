@@ -7,6 +7,10 @@
  * them (a `"use server"` file may not export types).
  */
 export {
+  extendTrialAction,
+  type BillingAdminActionResult,
+} from "./billing";
+export {
   setOrganizationActiveAction,
   type OrganizationActionResult,
 } from "./organizations";

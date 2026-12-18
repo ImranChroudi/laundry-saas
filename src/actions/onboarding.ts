@@ -3,6 +3,7 @@
 import { auth, currentUser } from "@clerk/nextjs/server";
 import { revalidatePath } from "next/cache";
 
+import { trialDates } from "@/lib/billing/state";
 import { getDict } from "@/lib/i18n/get-dictionary";
 import { createServiceClient } from "@/lib/supabase/service";
 import { createOrganizationSchema } from "@/lib/validators/onboarding";
@@ -81,6 +82,8 @@ export async function createOrganizationAction(
     planId = "starter";
   }
 
+  const { trialEndsAt, graceEndsAt } = trialDates(new Date());
+
   let { data: organization, error: organizationError } = await service
     .from("organizations")
     .insert({
@@ -88,6 +91,8 @@ export async function createOrganizationAction(
       slug: parsed.data.slug,
       subscription_status: "trialing",
       plan_id: planId,
+      trial_ends_at: trialEndsAt.toISOString(),
+      grace_ends_at: graceEndsAt.toISOString(),
     })
     .select("id")
     .single();

@@ -1,6 +1,7 @@
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 
+import { BillingBanner } from "@/components/billing/billing-banner";
 import { AdminMobileMenuButton } from "@/components/admin/admin-mobile-menu-button";
 import { AdminNav } from "@/components/admin/admin-nav";
 import { DashboardShell } from "@/components/layout/dashboard-shell";
@@ -18,7 +19,14 @@ export default async function AdminLayout({
 }: {
   children: React.ReactNode;
 }) {
-  const session = await requireAdmin();
+  // `x-pathname` is written by `src/proxy.ts`; layouts do not receive the URL.
+  const pathname = (
+    (await headers()).get("x-pathname") ?? ""
+  ).replace(/\/+$/, "");
+  // A billing-blocked admin must be able to open the billing page to pay;
+  // every other admin route redirects back here (see `requireAdmin`).
+  const isBillingPage = pathname === "/admin/billing";
+  const session = await requireAdmin({ allowBillingBlocked: isBillingPage });
   const dict = await getDict();
   const lang = await getLang();
   const cookieStore = await cookies();
@@ -29,21 +37,19 @@ export default async function AdminLayout({
     fetchSidebarBranches(session),
   ]);
 
-  // `x-pathname` is written by `src/proxy.ts`; layouts do not receive the URL.
-  const pathname = (
-    (await headers()).get("x-pathname") ?? ""
-  ).replace(/\/+$/, "");
   const isFirstBranchPage = pathname === "/admin/branches";
 
   // A self-service organization starts with no branch. Every operational page
   // (products, services, orders, …) assumes a branch exists, so keep the admin
   // on the first-branch form until one is created. `/admin/branches` itself is
   // exempt — that is where the form lives — which also avoids a redirect loop.
+  // `/admin/billing` is exempt too so a blocked admin can still pay.
   if (
     session.profile.role === ROLE.ADMIN &&
     branches.length === 0 &&
     pathname.length > 0 &&
-    !isFirstBranchPage
+    !isFirstBranchPage &&
+    !isBillingPage
   ) {
     const hasBranches = await organizationHasBranches(
       session.profile.organization_id
@@ -56,6 +62,15 @@ export default async function AdminLayout({
       dict={dict}
       profileName={session.profile.full_name || session.profile.id.slice(0, 8)}
       mobileMenu={<AdminMobileMenuButton label={dict.common.menuLabel} />}
+      banner={
+        session.profile.role !== ROLE.SUPER_ADMIN ? (
+          <BillingBanner
+            dict={dict}
+            evaluation={session.billing}
+            canPay={session.profile.role === ROLE.ADMIN}
+          />
+        ) : null
+      }
       nav={
         <AdminNav
           dict={dict}

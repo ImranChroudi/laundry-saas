@@ -14,43 +14,53 @@ import {
 } from "@/lib/auth/roles";
 import { getSupabase } from "@/lib/supabase/server";
 import { createServiceClient } from "@/lib/supabase/service";
+import {
+  evaluateBillingState,
+  type BillingEvaluation,
+  type BillingOrgLike,
+} from "@/lib/billing/state";
 import type { Database } from "@/types/database";
 
 type ProfileRow = Database["public"]["Tables"]["profiles"]["Row"];
 
-/** Columns + the tenant status used to block suspended organizations. */
-const PROFILE_SELECT = "*, organizations(subscription_status)";
+/** Columns + the tenant billing state used to gate access. */
+const PROFILE_SELECT =
+  "*, organizations(subscription_status, trial_ends_at, current_period_start, current_period_end, grace_ends_at, pending_plan_id, pending_plan_effective_at)";
 
 type ProfileWithOrganization = ProfileRow & { organizations?: unknown };
 
-/** `paused`/`canceled`/… organizations cannot use the app; super admins can. */
-function organizationAllowsLogin(profile: ProfileWithOrganization): boolean {
-  if (profile.role === ROLE.SUPER_ADMIN) return true;
-
+function organizationBillingRow(
+  profile: ProfileWithOrganization
+): BillingOrgLike | null {
   const organization = profile.organizations;
-  if (!organization) return true;
-
   const record = Array.isArray(organization) ? organization[0] : organization;
-  const status =
-    record && typeof record === "object"
-      ? (record as { subscription_status?: unknown }).subscription_status
-      : undefined;
+  if (!record || typeof record !== "object") return null;
+  const row = record as Record<string, unknown>;
+  const text = (value: unknown) =>
+    typeof value === "string" ? value : undefined;
+  return {
+    subscription_status: text(row.subscription_status),
+    trial_ends_at: text(row.trial_ends_at) ?? null,
+    current_period_start: text(row.current_period_start) ?? null,
+    current_period_end: text(row.current_period_end) ?? null,
+    grace_ends_at: text(row.grace_ends_at) ?? null,
+    pending_plan_id: text(row.pending_plan_id) ?? null,
+    pending_plan_effective_at: text(row.pending_plan_effective_at) ?? null,
+  };
+}
 
-  // Unknown/missing status: let the profile through (the row predates the
-  // tenant column or the embed was not selected).
-  if (typeof status !== "string") return true;
-  return status === "active" || status === "trialing";
+/** Evaluate the tenant billing state embedded in a resolved profile. */
+export function getProfileBillingEvaluation(
+  profile: ProfileRow & { organizations?: unknown },
+  now: Date = new Date()
+): BillingEvaluation {
+  const org = organizationBillingRow(profile);
+  return evaluateBillingState(org ?? { subscription_status: null }, now);
 }
 
 function organizationBlockedLog(profile: ProfileWithOrganization): void {
-  const organization = profile.organizations;
-  const record = Array.isArray(organization) ? organization[0] : organization;
-  const status =
-    record && typeof record === "object"
-      ? (record as { subscription_status?: unknown }).subscription_status
-      : undefined;
   console.warn(
-    `[auth] organization ${profile.organization_id} is not active (${String(status)}); access denied.`
+    `[auth] organization ${profile.organization_id} is blocked by billing; non-billing access denied.`
   );
 }
 
@@ -81,6 +91,8 @@ export type AdminUser = {
   };
   /** Branch scope this admin may operate with (mirrors SQL has_branch_access). */
   access: AdminAccess;
+  /** Derived onboarding/trial/grace/blocked state of the tenant. */
+  billing: BillingEvaluation;
 };
 
 // ── Session → profile resolution ─────────────────────────────────────────────
@@ -150,6 +162,23 @@ async function lookupProfile<T>(
  * themselves access.
  */
 export async function getSessionProfile(): Promise<SessionProfile | null> {
+  const session = await resolveSessionProfile();
+  if (!session) return null;
+  if (session.profile.role === ROLE.SUPER_ADMIN) return session;
+  const billing = getProfileBillingEvaluation(session.profile);
+  if (billing.isBlocked) {
+    organizationBlockedLog(session.profile);
+    return null;
+  }
+  return session;
+}
+
+/**
+ * Resolve the Clerk identity to a profile without applying the billing gate.
+ * Used by guards that need to show a blocked/grace screen or allow the admin
+ * to reach the billing page and pay.
+ */
+export async function resolveSessionProfile(): Promise<SessionProfile | null> {
   const { userId } = await auth();
   if (!userId) return null;
   return resolveProfileForClerkUser(userId);
@@ -173,10 +202,6 @@ async function resolveProfileForClerkUser(
     return null;
   }
   if (linked) {
-    if (!organizationAllowsLogin(linked)) {
-      organizationBlockedLog(linked);
-      return null;
-    }
     return { clerkUserId, email: linked.email, profile: linked };
   }
 
@@ -218,11 +243,6 @@ async function resolveProfileForClerkUser(
 
   const byEmail = byEmailRows[0];
 
-  if (!organizationAllowsLogin(byEmail)) {
-    organizationBlockedLog(byEmail);
-    return null;
-  }
-
   const { data: updated, error: linkError } = await service
     .from("profiles")
     .update({ clerk_id: clerkUserId, email })
@@ -235,24 +255,35 @@ async function resolveProfileForClerkUser(
     return null;
   }
 
-  if (!organizationAllowsLogin(updated)) {
-    organizationBlockedLog(updated);
-    return null;
-  }
-
   return { clerkUserId, email, profile: updated };
 }
 
 // ── Admin guards ─────────────────────────────────────────────────────────────
 
-/** Gate for all /admin/**: authenticated + authorized role. */
-export async function requireAdmin(): Promise<AdminUser> {
-  const session = await getSessionProfile();
+/**
+ * Gate for all /admin/**: authenticated + authorized role + active billing.
+ * A blocked tenant may only reach `/admin/billing` to pay, so callers pass
+ * `allowBillingBlocked` only from the billing page/actions.
+ */
+export async function requireAdmin(options?: {
+  allowBillingBlocked?: boolean;
+}): Promise<AdminUser> {
+  const session = await resolveSessionProfile();
   if (!session) redirect("/login");
 
   const { profile } = session;
   if (!profile.is_active || !canAccessDashboard(profile.role)) {
     redirect("/login?error=no_access");
+  }
+
+  const billing = getProfileBillingEvaluation(profile);
+  if (
+    profile.role !== ROLE.SUPER_ADMIN &&
+    billing.isBlocked &&
+    !options?.allowBillingBlocked
+  ) {
+    organizationBlockedLog(profile);
+    redirect("/admin/billing?blocked=1");
   }
 
   const access = await buildAdminAccess(profile);
@@ -267,6 +298,7 @@ export async function requireAdmin(): Promise<AdminUser> {
       organization_id: profile.organization_id,
     },
     access,
+    billing,
   };
 }
 
@@ -367,11 +399,25 @@ export async function redirectIfAuthenticated(): Promise<AuthRedirectState> {
   const { userId } = await auth();
   if (!userId) return "anonymous";
 
-  const session = await getSessionProfile();
+  const session = await resolveSessionProfile();
   if (!session) redirect("/onboarding");
 
   if (!session.profile.is_active || !canLogin(session.profile.role)) {
     return "no_access";
+  }
+
+  if (session.profile.role !== ROLE.SUPER_ADMIN) {
+    const billing = getProfileBillingEvaluation(session.profile);
+    if (billing.isBlocked) {
+      organizationBlockedLog(session.profile);
+      // Admins can still pay from the billing page; branch staff get the
+      // dedicated blocked screen instead of the onboarding redirect bug.
+      redirect(
+        canAccessDashboard(session.profile.role)
+          ? "/admin/billing?blocked=1"
+          : "/billing-blocked"
+      );
+    }
   }
 
   redirect(roleHomePath(session.profile.role));
@@ -404,20 +450,29 @@ export type BranchUserSession = {
     timezone: string | null;
   } | null;
   employees: BranchEmployeeRow[];
+  /** Derived trial/grace/blocked state of the branch's organization. */
+  billing: BillingEvaluation;
 };
 
 /**
  * Gate for `/branch/**`: authenticated branch_employee with an assigned
- * (non-deleted) branch.
+ * (non-deleted) branch. After the 5-day grace the whole organization is
+ * blocked and branch staff are sent to the blocked screen.
  */
 export async function requireBranch(): Promise<BranchUserSession> {
-  const session = await getSessionProfile();
+  const session = await resolveSessionProfile();
   if (!session) redirect("/login");
 
   const { profile } = session;
   if (!profile.is_active) redirect("/login?error=no_access");
   if (canAccessDashboard(profile.role)) redirect(roleHomePath(profile.role));
   if (!isBranchEmployee(profile.role)) redirect("/login?error=no_access");
+
+  const billing = getProfileBillingEvaluation(profile);
+  if (billing.isBlocked) {
+    organizationBlockedLog(profile);
+    redirect("/billing-blocked");
+  }
 
   const supabase = await getSupabase();
 
@@ -460,5 +515,6 @@ export async function requireBranch(): Promise<BranchUserSession> {
     profile,
     branch,
     employees,
+    billing,
   };
 }

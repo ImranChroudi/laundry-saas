@@ -10,13 +10,17 @@ import {
   type FeatureKey,
 } from "@/lib/features";
 import { ROLE } from "@/lib/auth/roles";
+import {
+  evaluateBillingState,
+  type BillingOrgLike,
+} from "@/lib/billing/state";
 import { createServiceClient } from "@/lib/supabase/service";
 
 export type OrganizationFeatureState = {
   /** Plan id, or null when the tenant has no plan (legacy). */
   planId: string | null;
   planName: string | null;
-  /** Features included in the plan (all features when there is no plan). */
+  /** Features included in the plan. */
   planFeatures: FeatureKey[];
   /**
    * Plan features that are active for the organization. Organization admins
@@ -63,7 +67,9 @@ export const getOrganizationFeatures = cache(
 
     const { data: organization, error: organizationError } = await service
       .from("organizations")
-      .select("plan_id")
+      .select(
+        "plan_id, subscription_status, trial_ends_at, current_period_start, current_period_end, grace_ends_at, pending_plan_id, pending_plan_effective_at"
+      )
       .eq("id", organizationId)
       .maybeSingle();
 
@@ -77,8 +83,30 @@ export const getOrganizationFeatures = cache(
       return LEGACY_STATE;
     }
 
+    // A billing-blocked organization has no features, even if a caller forgot
+    // to run the auth guard. Defense in depth on top of `guard.ts`.
+    const billing = evaluateBillingState(
+      (organization ?? { subscription_status: null }) as BillingOrgLike
+    );
+    if (billing.isBlocked) {
+      return {
+        ...LEGACY_STATE,
+        planId: organization?.plan_id ?? null,
+        planFeatures: [],
+        enabled: [],
+        configured: true,
+      };
+    }
+
     const planId = organization?.plan_id ?? null;
-    if (!planId) return LEGACY_STATE;
+    if (!planId) {
+      return {
+        ...LEGACY_STATE,
+        planFeatures: [],
+        enabled: [],
+        configured: true,
+      };
+    }
 
     const [planResult, overridesResult] = await Promise.all([
       service
@@ -96,7 +124,18 @@ export const getOrganizationFeatures = cache(
       if (planResult.error && !isMissingSchemaError(planResult.error)) {
         console.error("[features] plan lookup failed:", planResult.error);
       }
-      return { ...LEGACY_STATE, planId };
+      // Fail closed on a missing plan row: a paid tenant must not silently
+      // receive every feature when plan data is unavailable.
+      console.error(
+        `[features] organization ${organizationId} references unavailable plan ${planId}`
+      );
+      return {
+        ...LEGACY_STATE,
+        planId,
+        planFeatures: [],
+        enabled: [],
+        configured: true,
+      };
     }
 
     const planFeatures = normalizeFeatures(planResult.data.features ?? []);

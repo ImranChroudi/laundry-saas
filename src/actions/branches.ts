@@ -7,6 +7,7 @@ import { clerkClient } from "@clerk/nextjs/server";
 import {
   buildAdminAccess,
   canAccessBranch,
+  getProfileBillingEvaluation,
   getSessionProfile,
   type AdminUser,
 } from "@/lib/auth/guard";
@@ -91,6 +92,7 @@ async function requireBranchAccess(
       organization_id: session.profile.organization_id,
     },
     access,
+    billing: getProfileBillingEvaluation(session.profile),
   };
   if (!canAccessBranch(admin, branchId)) {
     return { ok: false, error: dict.branches.notAuthorized };

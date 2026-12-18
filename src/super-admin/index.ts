@@ -8,11 +8,13 @@
  * Client components are exported from `@/super-admin/components` instead, so
  * that `"use client"` files never pull in the `server-only` data layer.
  */
+export { getSuperAdminBillingData } from "./billing-data";
 export { getSuperAdminOverview } from "./data";
 export { getPlans } from "./plans";
 export {
   createUserAction,
   deleteUserAction,
+  extendTrialAction,
   listUsersAction,
   requireUsersAccess,
   setOrganizationActiveAction,

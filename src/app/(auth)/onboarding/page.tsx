@@ -3,7 +3,7 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 
 import { SignOutButton } from "@/components/auth/sign-out-button";
-import { getSessionProfile, roleHomePath } from "@/lib/auth/guard";
+import { resolveSessionProfile, roleHomePath } from "@/lib/auth/guard";
 import { getDict } from "@/lib/i18n/get-dictionary";
 import { getPlans } from "@/super-admin/plans";
 
@@ -30,7 +30,7 @@ export default async function OnboardingPage() {
 
   // A pre-provisioned profile is linked by e-mail on the first call; once a
   // profile exists there is nothing to onboard.
-  const session = await getSessionProfile();
+  const session = await resolveSessionProfile();
   if (session) redirect(roleHomePath(session.profile.role));
 
   const [dict, user, plans] = await Promise.all([

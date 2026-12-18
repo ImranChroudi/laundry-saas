@@ -3,6 +3,7 @@
 import {
   BarChart3,
   Building2,
+  CreditCard,
   Landmark,
   LayoutDashboard,
   Layers,
@@ -26,6 +27,11 @@ const NAV_LINKS = (dict: Dict) => [
     icon: Landmark,
   },
   { href: "/super-admin/plans", label: dict.common.navPlans, icon: Layers },
+  {
+    href: "/super-admin/billing",
+    label: dict.common.navBilling,
+    icon: CreditCard,
+  },
   { href: "/super-admin/users", label: dict.common.navUsers, icon: ShieldCheck },
   { href: "/admin/branches", label: dict.common.navBranches, icon: Building2 },
   { href: "/admin/services", label: dict.common.navServices, icon: Sparkles },

@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
 import { requireSuperAdmin } from "@/lib/auth/guard";
+import { writeBillingAudit } from "@/lib/billing/service";
 import { FEATURE_KEYS, normalizeFeatures } from "@/lib/features";
 import { getDict } from "@/lib/i18n/get-dictionary";
 import { createServiceClient } from "@/lib/supabase/service";
@@ -182,7 +183,7 @@ export async function setOrganizationPlanAction(
   input: unknown
 ): Promise<PlanActionResult> {
   const dict = await getDict();
-  await requireSuperAdmin();
+  const session = await requireSuperAdmin();
 
   const parsed = assignPlanSchema.safeParse(input);
   if (!parsed.success) {
@@ -190,11 +191,20 @@ export async function setOrganizationPlanAction(
   }
 
   const service = createServiceClient();
-  const { data: plan, error: planError } = await service
-    .from("plans")
-    .select("id, features")
-    .eq("id", parsed.data.planId)
-    .maybeSingle();
+  const [planResult, orgResult] = await Promise.all([
+    service
+      .from("plans")
+      .select("id, features")
+      .eq("id", parsed.data.planId)
+      .maybeSingle(),
+    service
+      .from("organizations")
+      .select("plan_id, pending_plan_id")
+      .eq("id", parsed.data.organizationId)
+      .maybeSingle(),
+  ]);
+  const plan = planResult.data;
+  const planError = planResult.error;
 
   if (planError || !plan) {
     return { ok: false, error: dict.plans.genericError };
@@ -202,13 +212,29 @@ export async function setOrganizationPlanAction(
 
   const { error: updateError } = await service
     .from("organizations")
-    .update({ plan_id: plan.id })
+    .update({
+      plan_id: plan.id,
+      pending_plan_id: null,
+      pending_plan_effective_at: null,
+    })
     .eq("id", parsed.data.organizationId);
 
   if (updateError) {
     console.error("[plans] assign failed:", updateError);
     return { ok: false, error: dict.plans.genericError };
   }
+
+  await writeBillingAudit({
+    organizationId: parsed.data.organizationId,
+    actorProfileId: session.profile.id,
+    actorRole: session.profile.role,
+    action: "plan.admin_changed",
+    before: {
+      plan_id: orgResult.data?.plan_id ?? null,
+      pending_plan_id: orgResult.data?.pending_plan_id ?? null,
+    },
+    after: { plan_id: plan.id, pending_plan_id: null },
+  });
 
   try {
     await syncOrganizationFeatures(
