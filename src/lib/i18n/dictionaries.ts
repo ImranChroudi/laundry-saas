@@ -572,6 +572,7 @@ export const ar = {
       "لا يوجد مبلغ مستحق قبل {date}. عُد إلى هذه الصفحة في تاريخ الاستحقاق للدفع عبر PayPal.",
     paypalUnavailable: "تعذر تحميل زر PayPal. تحقق من الاتصال وحاول مرة أخرى.",
     loadingPaypal: "جارٍ تحميل PayPal...",
+    orPayWithCard: "أو ادفع بالبطاقة",
     paymentSuccess: "تم استلام دفعتك بنجاح وتم تجديد الاشتراك.",
     paymentCancelled: "تم إلغاء الدفع ولم يُخصم أي مبلغ.",
     paymentFailed: "تعذر إتمام الدفع. حاول مرة أخرى أو تواصل مع الدعم.",
@@ -2322,6 +2323,7 @@ export const dictionaries: Record<SupportedLang, Dict> = {
       paypalUnavailable:
         "Impossible de charger le bouton PayPal. Vérifiez votre connexion et réessayez.",
       loadingPaypal: "Chargement de PayPal...",
+      orPayWithCard: "Ou payer par carte",
       paymentSuccess: "Paiement reçu avec succès. L'abonnement a été renouvelé.",
       paymentCancelled: "Paiement annulé. Aucun montant n'a été débité.",
       paymentFailed: "Le paiement n'a pas abouti. Réessayez ou contactez le support.",

@@ -126,6 +126,7 @@ function paymentLabel(
 export function BillingBoard({
   dict,
   clientId,
+  sandbox,
   canPay,
   storedStatus,
   phase,
@@ -143,6 +144,7 @@ export function BillingBoard({
 }: {
   dict: Dict;
   clientId: string | null;
+  sandbox: boolean;
   canPay: boolean;
   storedStatus: string;
   phase: BillingPhase;
@@ -337,7 +339,11 @@ export function BillingBoard({
             {payable ? (
               canPay ? (
                 <>
-                  <PaypalCheckoutButton dict={dict} clientId={clientId} />
+                  <PaypalCheckoutButton
+                    dict={dict}
+                    clientId={clientId}
+                    sandbox={sandbox}
+                  />
                   <p className="text-muted-foreground text-[11px] leading-relaxed">
                     {dict.billing.paypalHint}
                   </p>

@@ -34,6 +34,7 @@ export default async function AdminUpgradePage() {
         (plan) => plan.isActive && plan.currency === "MAD"
       )}
       clientId={process.env.PAYPAL_CLIENT_ID ?? null}
+      sandbox={process.env.PAYPAL_ENV !== "live"}
       canManage={session.profile.role === ROLE.ADMIN}
       currentPlanId={details?.plan?.id ?? null}
       currentPlanName={details?.plan?.name ?? null}

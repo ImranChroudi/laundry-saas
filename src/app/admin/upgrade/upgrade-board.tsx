@@ -54,6 +54,7 @@ export function UpgradeBoard({
   dict,
   plans,
   clientId,
+  sandbox,
   canManage,
   currentPlanId,
   currentPlanName,
@@ -65,6 +66,7 @@ export function UpgradeBoard({
   dict: Dict;
   plans: PlanOverview[];
   clientId: string | null;
+  sandbox: boolean;
   canManage: boolean;
   currentPlanId: string | null;
   currentPlanName: string | null;
@@ -280,6 +282,7 @@ export function UpgradeBoard({
                         <PaypalCheckoutButton
                           dict={dict}
                           clientId={clientId}
+                          sandbox={sandbox}
                           planId={plan.id}
                         />
                         <p className="text-muted-foreground text-center text-[11px] leading-relaxed">

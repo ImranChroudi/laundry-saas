@@ -52,6 +52,7 @@ export default async function AdminBillingPage() {
     <BillingBoard
       dict={dict}
       clientId={process.env.PAYPAL_CLIENT_ID ?? null}
+      sandbox={process.env.PAYPAL_ENV !== "live"}
       canPay={session.profile.role === ROLE.ADMIN}
       storedStatus={details.status}
       phase={details.evaluation.phase}
