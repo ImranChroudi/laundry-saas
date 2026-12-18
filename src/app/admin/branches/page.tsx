@@ -2,49 +2,30 @@ import type { Metadata } from "next";
 
 import { BranchesBoard } from "./branches-board";
 
+import { fetchAdminBranches } from "@/lib/admin/catalog";
 import { requireOperational } from "@/lib/auth/guard";
+import { getOrganizationFeatures } from "@/lib/features-server";
 import { getDict } from "@/lib/i18n/get-dictionary";
-import { formatSupabaseError } from "@/lib/supabase/errors";
-import { createClient } from "@/lib/supabase/server";
 
 export const metadata: Metadata = {
   title: "الفروع — دار الغسيل",
 };
 
 export default async function BranchesPage() {
-  const session = await requireOperational();
-  const dict = await getDict();
+  const [session, dict] = await Promise.all([requireOperational(), getDict()]);
 
-  const supabase = await createClient();
-  const scope = session.access.branchScope;
-
-  let query = supabase.from("branches").select("*");
-
-  if (!scope.isGlobal) {
-    query = query.in(
-      "id",
-      scope.branchIds.length
-        ? scope.branchIds
-        : ["00000000-0000-0000-0000-000000000000"]
-    );
-  }
-
-  const { data, error } = await query.order("created_at", {
-    ascending: false,
-  });
-
-  if (error) {
-    console.error(
-      `[admin/branches] page query failed: ${formatSupabaseError(error)}`
-    );
-  }
+  const [branches, state] = await Promise.all([
+    fetchAdminBranches(session),
+    getOrganizationFeatures(session.profile.organization_id),
+  ]);
 
   return (
     <BranchesBoard
       dict={dict}
-      branches={data ?? []}
-      initialError={error?.message ?? null}
+      branches={branches.rows}
+      initialError={branches.error}
       userRole={session.profile.role}
+      state={state}
     />
   );
 }

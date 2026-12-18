@@ -22,11 +22,17 @@ export function ProductSalesPanel({
   return (
     <CrudPanel
       dict={dict}
-      toolbar={<p className="text-sm text-muted-foreground">مبيعات المنتجات</p>}
+      toolbar={
+        <p className="text-muted-foreground text-sm">
+          {dict.branchDetail.tabProductSales}
+        </p>
+      }
       empty={sales.length === 0}
       emptyState={
         <div className="grid place-items-center gap-3 py-12 text-center">
-          <p className="text-muted-foreground text-sm">لا توجد مبيعات بعد</p>
+          <p className="text-muted-foreground text-sm">
+            {dict.branchDetail.productSalesEmpty}
+          </p>
         </div>
       }
       page={safePage}
@@ -48,7 +54,9 @@ export function ProductSalesPanel({
               className="mt-1 text-xs text-primary underline"
               onClick={() => setExpanded(expanded === s.id ? null : s.id)}
             >
-              {expanded === s.id ? "إخفاء العناصر" : "عرض العناصر"}
+              {expanded === s.id
+                ? dict.branchDetail.hideItems
+                : dict.branchDetail.showItems}
             </button>
             {expanded === s.id ? (
               <ul className="mt-2 space-y-1 text-sm">

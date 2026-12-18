@@ -20,6 +20,7 @@ import { DashboardPreview } from "@/components/landing/dashboard-preview";
 import { FaqSection } from "@/components/landing/faq-section";
 import { LandingHeader } from "@/components/landing/landing-header";
 import { PricingSection } from "@/components/landing/pricing-section";
+import { ProblemSolutionSection } from "@/components/landing/problem-solution-section";
 import { SiteFooter } from "@/components/landing/site-footer";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -483,6 +484,9 @@ export default async function Home() {
             </p>
           </div>
         </section>
+
+        {/* ---------------- Problems → solutions ---------------- */}
+        <ProblemSolutionSection dict={dict} />
 
         {/* ---------------- Pricing ---------------- */}
         <PricingSection dict={dict} />

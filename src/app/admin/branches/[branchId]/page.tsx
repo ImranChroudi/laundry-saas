@@ -10,7 +10,7 @@ import { canOperate } from "@/lib/auth/roles";
 import { getEnabledFeatures } from "@/lib/features-server";
 import { utcToday, utcYesterday } from "@/lib/dates";
 import { getDict } from "@/lib/i18n/get-dictionary";
-import { createClient } from "@/lib/supabase/server";
+import { getSupabase } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -33,7 +33,7 @@ export default async function BranchDetailPage({
     session.profile.role
   );
 
-  const supabase = await createClient();
+  const supabase = await getSupabase();
 
   const today = utcToday();
   const yesterday = utcYesterday();
@@ -42,6 +42,7 @@ export default async function BranchDetailPage({
     { data: branch, error: branchError },
     employeesResult,
     servicesResult,
+    categoriesResult,
     expensesResult,
     productsResult,
     productSalesResult,
@@ -67,6 +68,12 @@ export default async function BranchDetailPage({
       .select("*")
       .eq("branch_id", branchId)
       .order("name", { ascending: true }),
+    supabase
+      .from("service_categories")
+      .select("*")
+      .eq("branch_id", branchId)
+      .is("deleted_at", null)
+      .order("sort_order", { ascending: true }),
     supabase
       .from("expenses")
       .select("*")
@@ -124,6 +131,7 @@ export default async function BranchDetailPage({
   ]);
 
 
+
   if (branchError || !branch) {
     if (branchError) {
       console.error(
@@ -173,6 +181,13 @@ export default async function BranchDetailPage({
       }
     : null;
 
+  if (categoriesResult.error) {
+    console.error(
+      `[branch-detail] service categories query failed for ${branchId}`,
+      categoriesResult.error
+    );
+  }
+
   const errors: BranchSectionErrors = {
     employees: !!employeesResult.error,
     services: !!servicesResult.error,
@@ -216,6 +231,7 @@ export default async function BranchDetailPage({
       enabledFeatures={enabledFeatures}
       employees={employeesResult.data ?? []}
       services={servicesResult?.data ?? []}
+      categories={categoriesResult?.data ?? []}
       expenses={expensesResult.data ?? []}
       products={productsResult.data ?? []}
       productSales={(productSalesResult.data ?? []).map((sale) => ({

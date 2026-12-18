@@ -45,6 +45,8 @@ import {
 import { formatMoney, formatCustomerNumber } from "@/lib/format";
 import { cn } from "cn";
 import type { Dict } from "@/lib/i18n/dictionaries";
+import { normalizeSearchText } from "@/lib/search";
+import { useStoredString, writeStoredString } from "@/lib/use-local-storage";
 
 import {
   createOrderAction,
@@ -84,7 +86,19 @@ type Service = {
   price: number;
   has_serial: boolean;
   serial_number: string | null;
+  category_id: string | null;
+  image_url: string | null;
 };
+
+type ServiceCategory = {
+  id: string;
+  name: string;
+  sort_order: number;
+};
+
+/** User-facing key for services without a category (never a DB id). */
+const UNCATEGORIZED = "none";
+const RECENT_LIMIT = 6;
 
 type Customer = {
   id: string;
@@ -123,6 +137,7 @@ export function AddOrderForm({
   dict,
   branchId,
   services,
+  categories,
   customers,
   existingOrder,
   employeeId,
@@ -131,6 +146,7 @@ export function AddOrderForm({
   dict: Dict;
   branchId: string;
   services: Service[];
+  categories: ServiceCategory[];
   customers: Customer[];
   existingOrder: ExistingOrder;
   employeeId: string;
@@ -237,11 +253,117 @@ export function AddOrderForm({
     [services, selectedServiceId]
   );
 
-  const filteredServices = useMemo(() => {
-    const needle = serviceSearch.trim().toLowerCase();
-    if (!needle) return services;
-    return services.filter((s) => s.name.toLowerCase().includes(needle));
-  }, [services, serviceSearch]);
+  const recentKey = `service-recents:${branchId}`;
+  const categoryKey = `service-category:${branchId}`;
+
+  // Device-local conveniences: the last category used and the last services
+  // added. `useStoredString` keeps SSR stable and avoids a mount effect.
+  const activeCategory = useStoredString(categoryKey, "all");
+  const storedRecent = useStoredString(recentKey, "");
+
+  const recentServiceIds = useMemo(() => {
+    if (!storedRecent) return [];
+    try {
+      const parsed: unknown = JSON.parse(storedRecent);
+      return Array.isArray(parsed)
+        ? parsed.filter((value): value is string => typeof value === "string")
+        : [];
+    } catch {
+      return [];
+    }
+  }, [storedRecent]);
+
+  const categoryNameById = useMemo(
+    () => new Map(categories.map((category) => [category.id, category.name])),
+    [categories]
+  );
+
+  const searchNeedle = normalizeSearchText(serviceSearch);
+
+  const visibleServices = useMemo(() => {
+    // Typing searches the whole catalogue; the chips only narrow the list the
+    // user is browsing.
+    const pool =
+      !searchNeedle || activeCategory === "all"
+        ? services
+        : services.filter(
+            (service) =>
+              (service.category_id ?? UNCATEGORIZED) === activeCategory
+          );
+
+    if (!searchNeedle) return pool;
+    return pool.filter((service) => {
+      const category = service.category_id
+        ? (categoryNameById.get(service.category_id) ?? "")
+        : "";
+      return (
+        normalizeSearchText(service.name).includes(searchNeedle) ||
+        normalizeSearchText(category).includes(searchNeedle)
+      );
+    });
+  }, [services, activeCategory, searchNeedle, categoryNameById]);
+
+  const serviceGroups = useMemo(() => {
+    const positions = new Map(
+      categories.map((category, index) => [category.id, index])
+    );
+    const groups = new Map<
+      string,
+      { key: string; name: string | null; services: Service[] }
+    >();
+
+    for (const service of visibleServices) {
+      const categoryId = service.category_id;
+      const known = !!categoryId && categoryNameById.has(categoryId);
+      const key = known && categoryId ? categoryId : UNCATEGORIZED;
+      const group = groups.get(key) ?? {
+        key,
+        name: known && categoryId ? (categoryNameById.get(categoryId) ?? null) : null,
+        services: [],
+      };
+      group.services.push(service);
+      groups.set(key, group);
+    }
+
+    return [...groups.values()].sort((a, b) => {
+      if (a.key === UNCATEGORIZED) return 1;
+      if (b.key === UNCATEGORIZED) return -1;
+      return (positions.get(a.key) ?? 0) - (positions.get(b.key) ?? 0);
+    });
+  }, [visibleServices, categories, categoryNameById]);
+
+  const categoryCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const service of services) {
+      const categoryId = service.category_id;
+      const key =
+        categoryId && categoryNameById.has(categoryId)
+          ? categoryId
+          : UNCATEGORIZED;
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+    return counts;
+  }, [services, categoryNameById]);
+
+  const recentServices = useMemo(
+    () =>
+      recentServiceIds
+        .map((id) => services.find((service) => service.id === id))
+        .filter((service): service is Service => !!service),
+    [recentServiceIds, services]
+  );
+
+  const selectCategory = (key: string) => {
+    writeStoredString(categoryKey, key);
+  };
+
+  const rememberService = (id: string) => {
+    const next = [id, ...recentServiceIds.filter((value) => value !== id)].slice(
+      0,
+      RECENT_LIMIT
+    );
+    writeStoredString(recentKey, JSON.stringify(next));
+  };
 
   // Calculate prices
   const servicesTotal = useMemo(
@@ -447,6 +569,7 @@ export function AddOrderForm({
     };
 
     setOrderItems((prev) => [...prev, newItem]);
+    rememberService(service.id);
 
     // Update serial counter to the value we just used
     if (serial) {
@@ -1083,68 +1206,196 @@ export function AddOrderForm({
                 <Search className="text-muted-foreground absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2" />
                 <Input
                   value={serviceSearch}
-                  onChange={(e) => setServiceSearch(e.target.value)}
+                  onChange={(e) => {
+                    setServiceSearch(e.target.value);
+                    // Typing searches everything; dropping the chip keeps the
+                    // result list and the highlighted filter in agreement.
+                    if (e.target.value.trim() && activeCategory !== "all") {
+                      selectCategory("all");
+                    }
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && visibleServices.length > 0) {
+                      e.preventDefault();
+                      handleServiceSelect(visibleServices[0].id);
+                    }
+                  }}
                   placeholder={o.serviceSearchPlaceholder}
                   className="bg-background h-10 ps-9"
                 />
               </div>
 
+              {categories.some(
+                (category) => (categoryCounts.get(category.id) ?? 0) > 0
+              ) || (categoryCounts.get(UNCATEGORIZED) ?? 0) > 0 ? (
+                <div
+                  className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1"
+                  role="group"
+                  aria-label={o.filterByCategory}
+                >
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={activeCategory === "all" ? "default" : "outline"}
+                    className="shrink-0 rounded-full"
+                    aria-pressed={activeCategory === "all"}
+                    onClick={() => selectCategory("all")}
+                  >
+                    {o.allServices}
+                    <span className="tabular-nums opacity-70">
+                      {services.length}
+                    </span>
+                  </Button>
+                  {categories
+                    .filter(
+                      (category) => (categoryCounts.get(category.id) ?? 0) > 0
+                    )
+                    .map((category) => (
+                      <Button
+                        key={category.id}
+                        type="button"
+                        size="sm"
+                        variant={
+                          activeCategory === category.id
+                            ? "default"
+                            : "outline"
+                        }
+                        className="shrink-0 rounded-full"
+                        aria-pressed={activeCategory === category.id}
+                        onClick={() => selectCategory(category.id)}
+                      >
+                        {category.name}
+                        <span className="tabular-nums opacity-70">
+                          {categoryCounts.get(category.id) ?? 0}
+                        </span>
+                      </Button>
+                    ))}
+                  {(categoryCounts.get(UNCATEGORIZED) ?? 0) > 0 ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant={
+                        activeCategory === UNCATEGORIZED ? "default" : "outline"
+                      }
+                      className="shrink-0 rounded-full"
+                      aria-pressed={activeCategory === UNCATEGORIZED}
+                      onClick={() => selectCategory(UNCATEGORIZED)}
+                    >
+                      {o.uncategorized}
+                      <span className="tabular-nums opacity-70">
+                        {categoryCounts.get(UNCATEGORIZED) ?? 0}
+                      </span>
+                    </Button>
+                  ) : null}
+                </div>
+              ) : null}
+
+              {recentServices.length > 0 &&
+              !searchNeedle &&
+              activeCategory === "all" ? (
+                <div className="grid gap-2">
+                  <p className="text-muted-foreground text-xs font-medium">
+                    {o.recentServices}
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    {recentServices.map((service) => (
+                      <Button
+                        key={service.id}
+                        type="button"
+                        size="sm"
+                        variant="secondary"
+                        className="rounded-full"
+                        onClick={() => handleServiceSelect(service.id)}
+                      >
+                        {service.name}
+                        <span className="tabular-nums">
+                          {formatMoney(dict, service.price)}
+                        </span>
+                      </Button>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
+
               {services.length === 0 ? (
                 <p className="text-muted-foreground text-sm">
                   {o.noServicesAvailable}
                 </p>
-              ) : filteredServices.length === 0 ? (
+              ) : visibleServices.length === 0 ? (
                 <p className="text-muted-foreground flex items-center gap-1.5 text-sm">
                   <Search className="size-4" />
                   {o.noServiceMatch}
                 </p>
               ) : (
-                <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-                  {filteredServices.map((service) => {
-                    const isSelected = selectedServiceId === service.id;
-                    return (
-                      <button
-                        key={service.id}
-                        type="button"
-                        onClick={() => handleServiceSelect(service.id)}
-                        aria-pressed={isSelected}
-                        className={cn(
-                          "group relative flex w-full cursor-pointer flex-col items-start gap-2 rounded-xl border p-3 text-start transition-all",
-                          isSelected
-                            ? "border-primary bg-primary/5 shadow-sm ring-2 ring-primary/15"
-                            : "bg-background hover:border-primary/30 hover:bg-accent/40"
-                        )}
-                      >
-                        <span
-                          className={cn(
-                            "grid size-10 place-items-center rounded-xl transition-colors",
-                            isSelected
-                              ? "bg-primary text-primary-foreground"
-                              : "bg-primary/10 text-primary"
-                          )}
-                        >
-                          <Sparkles className="size-5" />
-                        </span>
-                        <span className="line-clamp-2 text-sm font-semibold leading-snug">
-                          {service.name}
-                        </span>
-                        <span className="text-primary text-sm font-bold tabular-nums">
-                          {formatMoney(dict, service.price)}
-                        </span>
-                        <span className="text-muted-foreground text-[11px]">
-                          {service.has_serial
-                            ? o.serialNumber
-                            : o.basketRequiredHint}
-                        </span>
-                        {isSelected ? (
-                          <span className="bg-primary text-primary-foreground absolute end-2 top-2 grid size-5 place-items-center rounded-full">
-                            <Check className="size-3 group-hover:hidden" />
-                            <X className="hidden size-3 group-hover:block" />
-                          </span>
-                        ) : null}
-                      </button>
-                    );
-                  })}
+                <div className="grid gap-4">
+                  {serviceGroups.map((group) => (
+                    <div key={group.key} className="grid gap-2">
+                      {serviceGroups.length > 1 || group.name ? (
+                        <p className="text-muted-foreground text-xs font-semibold">
+                          {group.name ?? o.uncategorized}
+                        </p>
+                      ) : null}
+                      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+                        {group.services.map((service) => {
+                          const isSelected = selectedServiceId === service.id;
+                          return (
+                            <button
+                              key={service.id}
+                              type="button"
+                              onClick={() => handleServiceSelect(service.id)}
+                              aria-pressed={isSelected}
+                              className={cn(
+                                "group relative flex w-full cursor-pointer items-center gap-3 rounded-xl border p-3 text-start transition-all",
+                                isSelected
+                                  ? "border-primary bg-primary/5 shadow-sm ring-2 ring-primary/15"
+                                  : "bg-background hover:border-primary/30 hover:bg-accent/40"
+                              )}
+                            >
+                              <span
+                                className={cn(
+                                  "grid size-12 shrink-0 place-items-center overflow-hidden rounded-lg transition-colors",
+                                  isSelected
+                                    ? "bg-primary text-primary-foreground"
+                                    : "bg-primary/10 text-primary"
+                                )}
+                              >
+                                {service.image_url ? (
+                                  // eslint-disable-next-line @next/next/no-img-element
+                                  <img
+                                    src={service.image_url}
+                                    alt=""
+                                    loading="lazy"
+                                    className="size-full object-cover"
+                                  />
+                                ) : (
+                                  <Sparkles className="size-5" />
+                                )}
+                              </span>
+                              <span className="min-w-0 flex-1">
+                                <span className="line-clamp-2 block text-sm font-semibold leading-snug">
+                                  {service.name}
+                                </span>
+                                <span className="text-primary mt-0.5 block text-sm font-bold tabular-nums">
+                                  {formatMoney(dict, service.price)}
+                                </span>
+                                <span className="text-muted-foreground block text-[11px]">
+                                  {service.has_serial
+                                    ? o.serialNumber
+                                    : o.basketRequiredHint}
+                                </span>
+                              </span>
+                              {isSelected ? (
+                                <span className="bg-primary text-primary-foreground grid size-5 shrink-0 place-items-center rounded-full">
+                                  <Check className="size-3 group-hover:hidden" />
+                                  <X className="hidden size-3 group-hover:block" />
+                                </span>
+                              ) : null}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ))}
                 </div>
               )}
 
@@ -1248,6 +1499,7 @@ export function AddOrderForm({
                               type="button"
                               variant="ghost"
                               size="icon"
+                              aria-label={o.removeBasket}
                               className="h-5 w-5 p-0"
                               onClick={() => handleRemoveBasket(basket)}
                             >
@@ -1274,6 +1526,7 @@ export function AddOrderForm({
                           <Button
                             type="button"
                             size="icon"
+                            aria-label={o.addBasket}
                             className="h-10 w-10 shrink-0"
                             onClick={handleAddBasket}
                             disabled={

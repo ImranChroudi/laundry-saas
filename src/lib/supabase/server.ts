@@ -1,5 +1,8 @@
+import "server-only";
+
 import { auth } from "@clerk/nextjs/server";
 import { createClient as createSupabaseClient } from "@supabase/supabase-js";
+import { cache } from "react";
 
 import type { Database } from "@/types/database";
 
@@ -18,10 +21,15 @@ import type { Database } from "@/types/database";
  * which supabase-js forbids when `accessToken` is configured. Clerk already
  * owns session refresh, so there is no Supabase session to sync to cookies.
  *
+ * Wrapped in React's `cache()` so every call in the same request (layout,
+ * page, guards, server actions) reuses one client and one `auth()` read.
+ * Import this helper instead of creating a client per file: `await
+ * getSupabase()`.
+ *
  * If you are still on the deprecated JWT-template setup, replace `getToken()`
  * with `getToken({ template: "supabase" })` here and in the browser client.
  */
-export async function createClient() {
+export const getSupabase = cache(async () => {
   const { getToken } = await auth();
 
   return createSupabaseClient<Database>(
@@ -43,4 +51,4 @@ export async function createClient() {
       },
     }
   );
-}
+});

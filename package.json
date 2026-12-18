@@ -7,6 +7,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
+    "test": "vitest run",
+    "test:watch": "vitest",
     "create-super-admin": "tsx scripts/create-super-admin.ts",
     "seed-orders": "tsx scripts/seed-orders.ts"
   },
@@ -22,6 +24,7 @@
     "cmdk": "^1.1.1",
     "cn": "^0.3.0",
     "date-fns": "^4.4.0",
+    "gsap": "^3.15.1",
     "lucide-react": "^1.46.0",
     "next": "16.3.5",
     "next-pwa": "^5.6.0",
@@ -47,6 +50,7 @@
     "eslint-config-next": "16.3.5",
     "tailwindcss": "^4",
     "tsx": "^4.23.13",
-    "typescript": "^5"
+    "typescript": "^5",
+    "vitest": "^3.2.7"
   }
 }

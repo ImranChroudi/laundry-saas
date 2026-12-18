@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 
 import { requireBranch } from "@/lib/auth/guard";
 import { getDict } from "@/lib/i18n/get-dictionary";
-import { createClient } from "@/lib/supabase/server";
+import { getSupabase } from "@/lib/supabase/server";
 import { checkInOutSchema } from "@/lib/validators/attendance";
 
 type AttendanceResult =
@@ -21,7 +21,7 @@ async function findEmployee(
   matricule: string,
   requireActive: boolean
 ) {
-  const supabase = await createClient();
+  const supabase = await getSupabase();
   let query = supabase
     .from("employees")
     .select("id, name")
@@ -57,7 +57,7 @@ export async function checkInAction(
     return { ok: false, error: dict.branchHome.matriculeNotFound };
   }
 
-  const supabase = await createClient();
+  const supabase = await getSupabase();
   const { data, error } = await supabase.rpc("branch_check_in", {
     p_branch_id: parsed.data.branch_id,
     p_employee_id: employee.id,
@@ -105,7 +105,7 @@ export async function checkOutAction(
     return { ok: false, error: dict.branchHome.matriculeNotFound };
   }
 
-  const supabase = await createClient();
+  const supabase = await getSupabase();
   const { data, error } = await supabase.rpc("branch_check_out", {
     p_branch_id: parsed.data.branch_id,
     p_employee_id: employee.id,

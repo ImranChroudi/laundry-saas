@@ -117,7 +117,7 @@ export function setEmployeeActiveSchema() {
 
 // ── Services ────────────────────────────────────────────────────────────────
 
-export function serviceSchema(dict: Dict) {
+export function serviceSchemaBase(dict: Dict) {
   return z.object({
     branch_id: branchId(dict),
     name: z
@@ -139,9 +139,52 @@ export function serviceSchema(dict: Dict) {
       .or(z.literal("")),
     image_url: z.string().url().optional().or(z.literal("")).nullable(),
     show_in_store: z.boolean(),
+    // "none" = uncategorised, "new" = create from `category_name`, otherwise
+    // an existing service_categories.id.
+    category_id: z.string().trim().max(64).optional(),
+    category_name: z
+      .string()
+      .trim()
+      .max(80, dict.branchDetail.nameMax)
+      .optional(),
+  });
+}
+
+/** Cross-field rules for the category picker, shared by create and update. */
+function serviceCategoryIssues(
+  value: { category_id?: string | null; category_name?: string },
+  dict: Dict
+): { path: string[]; message: string }[] {
+  const id = value.category_id;
+  if (!id || id === "none") return [];
+  if (id === "new") {
+    return value.category_name?.trim()
+      ? []
+      : [{ path: ["category_name"], message: dict.branchDetail.categoryRequired }];
+  }
+  return z.string().uuid().safeParse(id).success
+    ? []
+    : [{ path: ["category_id"], message: dict.branchDetail.genericError }];
+}
+
+export function serviceSchema(dict: Dict) {
+  return serviceSchemaBase(dict).superRefine((value, ctx) => {
+    for (const issue of serviceCategoryIssues(value, dict)) {
+      ctx.addIssue({ code: "custom", ...issue });
+    }
   });
 }
 export type ServiceValues = z.infer<ReturnType<typeof serviceSchema>>;
+
+export function serviceUpdateSchema(dict: Dict) {
+  return serviceSchemaBase(dict)
+    .extend({ id: uuid })
+    .superRefine((value, ctx) => {
+      for (const issue of serviceCategoryIssues(value, dict)) {
+        ctx.addIssue({ code: "custom", ...issue });
+      }
+    });
+}
 
 export function serviceIdSchema() {
   return z.object({
@@ -150,6 +193,47 @@ export function serviceIdSchema() {
   });
 }
 export type ServiceIdValues = z.infer<ReturnType<typeof serviceIdSchema>>;
+
+// ── Service categories ──────────────────────────────────────────────────────
+
+export function serviceCategorySchema(dict: Dict) {
+  return z.object({
+    branch_id: branchId(dict),
+    name: z
+      .string()
+      .trim()
+      .min(1, dict.branchDetail.categoryRequired)
+      .max(80, dict.branchDetail.nameMax),
+  });
+}
+export type ServiceCategoryValues = z.infer<
+  ReturnType<typeof serviceCategorySchema>
+>;
+
+export function serviceCategoryIdSchema(dict: Dict) {
+  return z.object({
+    id: uuid,
+    branch_id: branchId(dict),
+  });
+}
+
+export function reorderServiceCategoriesSchema(dict: Dict) {
+  return z.object({
+    branch_id: branchId(dict),
+    ids: z.array(uuid).min(1).max(200),
+  });
+}
+
+export function renameServiceCategorySchema(dict: Dict) {
+  return serviceCategoryIdSchema(dict).extend({
+    name: z
+      .string()
+      .trim()
+      .min(1, dict.branchDetail.categoryRequired)
+      .max(80, dict.branchDetail.nameMax),
+  });
+}
+
 
 // ── Cash adjustments (Super Admin only) ─────────────────────────────────────
 

@@ -12,7 +12,7 @@ import { getSessionProfile } from "@/lib/auth/guard";
 import { ROLE } from "@/lib/auth/roles";
 import { getDict } from "@/lib/i18n/get-dictionary";
 import type { Dict } from "@/lib/i18n/dictionaries";
-import { createClient } from "@/lib/supabase/server";
+import { getSupabase } from "@/lib/supabase/server";
 import { createServiceClient } from "@/lib/supabase/service";
 import { branchUserPasswordSchema } from "@/lib/validators/branch-account";
 
@@ -91,7 +91,7 @@ export async function resetBranchUserPasswordAction(
     return { ok: false, error: parsed.error.issues[0].message };
   }
 
-  const supabase = await createClient();
+  const supabase = await getSupabase();
   const { data: userRow } = await supabase
     .from("branch_user_access")
     .select("user_id")

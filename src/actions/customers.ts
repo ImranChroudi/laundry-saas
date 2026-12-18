@@ -8,7 +8,7 @@ import {
   findCustomerMatchByPhone,
   normalizeMoroccanPhone,
 } from "@/lib/phone";
-import { createClient } from "@/lib/supabase/server";
+import { getSupabase } from "@/lib/supabase/server";
 import {
   customerIdSchema,
   customerSchema,
@@ -45,7 +45,7 @@ export async function lookupCustomerAction(input: {
   const scope = await getBranchScope();
   if (!scope.ok) return scope;
 
-  const supabase = await createClient();
+  const supabase = await getSupabase();
 
   if (input.customer_number) {
     const number = Number(input.customer_number);
@@ -90,7 +90,7 @@ function normalizePhoneForStore(rawPhone: string | null | undefined): string | n
 
 /** All non-deleted customers of a branch that have a phone. */
 async function branchCustomersWithPhone(branchId: string) {
-  const supabase = await createClient();
+  const supabase = await getSupabase();
   const { data, error } = await supabase
     .from("customers")
     .select("id, customer_number, name, phone")
@@ -128,7 +128,7 @@ export async function createCustomerAction(
   const name = parsed.data.name;
   const phone = normalizePhoneForStore(parsed.data.phone);
 
-  const supabase = await createClient();
+  const supabase = await getSupabase();
 
   // Prevent duplicate customers: same phone (within this branch) => return the
   // existing customer instead of creating a second row.
@@ -172,7 +172,7 @@ export async function updateCustomerAction(
   }
 
   const phone = normalizePhoneForStore(parsed.data.phone);
-  const supabase = await createClient();
+  const supabase = await getSupabase();
 
   const { data: current } = await supabase
     .from("customers")
@@ -234,7 +234,7 @@ export async function softDeleteCustomerAction(
     return { ok: false, error: dict.customers.genericError };
   }
 
-  const supabase = await createClient();
+  const supabase = await getSupabase();
   const { error } = await supabase
     .from("customers")
     .update({ deleted_at: new Date().toISOString() })

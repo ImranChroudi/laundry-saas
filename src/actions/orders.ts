@@ -10,7 +10,7 @@ import { adjustBranchCash } from "@/lib/cash";
 import { branchLocalDate } from "@/lib/dates";
 import { getDict } from "@/lib/i18n/get-dictionary";
 import { findCustomerMatchByPhone, normalizeMoroccanPhone } from "@/lib/phone";
-import { createClient } from "@/lib/supabase/server";
+import { getSupabase } from "@/lib/supabase/server";
 import { createServiceClient } from "@/lib/supabase/service";
 import {
   orderIdSchema,
@@ -41,7 +41,7 @@ async function getBranchScope(): Promise<
 
   // The order is attributed to the employee currently present at this branch
   // (their attendance row for the branch's local date has no logout yet).
-  const supabase = await createClient();
+  const supabase = await getSupabase();
   const { data: present } = await supabase
     .from("attendance")
     .select("employee_id")
@@ -79,7 +79,7 @@ function calculateTotal(subtotal: number, deliveryPrice: number): number {
  * - Only when nothing matched do we auto-register a new walk-in customer.
  */
 async function resolveCustomerId(
-  supabase: Awaited<ReturnType<typeof createClient>>,
+  supabase: Awaited<ReturnType<typeof getSupabase>>,
   branchId: string,
   input: {
     customer_id?: string | null;
@@ -181,7 +181,7 @@ async function resolveCustomerId(
  * typing a name that happens to share an existing phone never renames someone.
  */
 async function syncCustomerDetails(
-  supabase: Awaited<ReturnType<typeof createClient>>,
+  supabase: Awaited<ReturnType<typeof getSupabase>>,
   branchId: string,
   customerId: string,
   input: { customer_name?: string | null; customer_phone?: string | null },
@@ -334,7 +334,7 @@ export async function listOrdersAction(
     return { ok: false, error: dict.orders.unauthorized };
   }
   const branchId = session.branch.id;
-  const supabase = await createClient();
+  const supabase = await getSupabase();
 
   const page = Math.max(1, Math.floor(Number(filters.page) || 1));
   const from = (page - 1) * ORDERS_PAGE_SIZE;
@@ -499,7 +499,7 @@ export async function createOrderAction(
     return { ok: false, error: parsed.error.issues[0].message };
   }
 
-  const supabase = await createClient();
+  const supabase = await getSupabase();
 
   const customer = await resolveCustomerId(
     supabase,
@@ -728,7 +728,7 @@ export async function updateOrderAction(
     return { ok: false, error: parsed.error.issues[0].message };
   }
 
-  const supabase = await createClient();
+  const supabase = await getSupabase();
   const service = createServiceClient();
 
   // Verify the order exists in this branch (RLS already hides soft-deleted ones).
@@ -925,7 +925,7 @@ export async function getOrderNotificationAction(orderId: string): Promise<
   const scope = await getBranchScope();
   if (!scope.ok) return scope;
 
-  const supabase = await createClient();
+  const supabase = await getSupabase();
 
   const { data: order, error } = await supabase
     .from("orders")
@@ -993,7 +993,7 @@ export async function getOrderAction(orderId: string): Promise<
   const scope = await getBranchScope();
   if (!scope.ok) return scope;
 
-  const supabase = await createClient();
+  const supabase = await getSupabase();
 
   const { data: order, error } = await supabase
     .from("orders")
@@ -1036,7 +1036,7 @@ export async function deleteOrderAction(
     return { ok: false, error: dict.orders.genericError };
   }
 
-  const supabase = await createClient();
+  const supabase = await getSupabase();
   const service = createServiceClient();
 
   const { data: order, error: fetchError } = await supabase
@@ -1109,7 +1109,7 @@ export async function markOrderFinishedAction(
     return { ok: false, error: dict.orders.genericError };
   }
 
-  const supabase = await createClient();
+  const supabase = await getSupabase();
   const service = createServiceClient();
 
   const { data: order, error: fetchError } = await supabase
@@ -1194,7 +1194,7 @@ export async function markOrderPaidAction(
     return { ok: false, error: dict.orders.genericError };
   }
 
-  const supabase = await createClient();
+  const supabase = await getSupabase();
   const service = createServiceClient();
 
   const { data: order, error: fetchError } = await supabase
@@ -1254,7 +1254,7 @@ export async function warnCustomerAction(
     return { ok: false, error: dict.orders.genericError };
   }
 
-  const supabase = await createClient();
+  const supabase = await getSupabase();
 
   const { data: order, error: fetchError } = await supabase
     .from("orders")
@@ -1302,7 +1302,7 @@ export async function getBranchServicesAction(): Promise<
   const scope = await getBranchScope();
   if (!scope.ok) return scope;
 
-  const supabase = await createClient();
+  const supabase = await getSupabase();
 
   const { data: services, error } = await supabase
     .from("services")
@@ -1331,7 +1331,7 @@ export async function searchCustomersAction(query: string): Promise<
   const scope = await getBranchScope();
   if (!scope.ok) return scope;
 
-  const supabase = await createClient();
+  const supabase = await getSupabase();
 
   const { data: customers, error } = await supabase
     .from("customers")
@@ -1361,7 +1361,7 @@ export async function getCustomerByIdAction(customerId: string): Promise<
   const scope = await getBranchScope();
   if (!scope.ok) return scope;
 
-  const supabase = await createClient();
+  const supabase = await getSupabase();
 
   const { data: customer, error } = await supabase
     .from("customers")
@@ -1387,7 +1387,7 @@ export async function checkBasketAvailabilityAction(
   const scope = await getBranchScope();
   if (!scope.ok) return scope;
 
-  const supabase = await createClient();
+  const supabase = await getSupabase();
 
   const { data, error } = await supabase
     .from("basket_occupied")
@@ -1409,7 +1409,7 @@ export async function getBranchProductsAction(): Promise<
   const dict = await getDict();
   const session = await requireBranch();
   if (!session.branch) return { ok: false, error: dict.orders.unauthorized };
-  const supabase = await createClient();
+  const supabase = await getSupabase();
   const { data, error } = await supabase
     .from("products")
     .select("id, name, price, quantity, photo_url")
@@ -1444,7 +1444,7 @@ export async function createProductSaleAction(input: unknown): Promise<OrderActi
   }).safeParse(input);
   if (!parsed.success) return { ok: false, error: dict.orders.genericError };
 
-  const supabase = await createClient();
+  const supabase = await getSupabase();
   // fetch products
   const ids = parsed.data.items.map((i) => i.product_id);
   const { data: products, error: pErr } = await supabase

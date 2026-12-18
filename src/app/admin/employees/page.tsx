@@ -2,14 +2,14 @@ import type { Metadata } from "next";
 
 import { CatalogPageHeader } from "@/components/admin/catalog-page-header";
 import { requireOperational } from "@/lib/auth/guard";
-import { fetchAccessibleBranches } from "@/lib/admin/branches";
+import {
+  fetchAdminBranchOptions,
+  fetchAdminEmployees,
+} from "@/lib/admin/catalog";
 import { getDict } from "@/lib/i18n/get-dictionary";
-import { formatSupabaseError } from "@/lib/supabase/errors";
-import { createClient } from "@/lib/supabase/server";
 
 import { EmployeesPanel } from "../branches/[branchId]/employees-panel";
 import { SectionError } from "../branches/[branchId]/section-error";
-import type { EmployeeRow } from "../branches/[branchId]/types";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -20,18 +20,11 @@ export const metadata: Metadata = {
 
 export default async function AdminEmployeesPage() {
   const [session, dict] = await Promise.all([requireOperational(), getDict()]);
-  const supabase = await createClient();
 
-  const [branches, { data, error }] = await Promise.all([
-    fetchAccessibleBranches(supabase, session),
-    supabase.from("employees").select("*").order("name", { ascending: true }),
+  const [branches, employees] = await Promise.all([
+    fetchAdminBranchOptions(session),
+    fetchAdminEmployees(session),
   ]);
-
-  if (error) {
-    console.error(
-      `[admin/employees] query failed: ${formatSupabaseError(error)}`
-    );
-  }
 
   return (
     <div className="grid gap-6">
@@ -39,7 +32,7 @@ export default async function AdminEmployeesPage() {
         title={dict.catalog.employeesTitle}
         description={dict.catalog.employeesDescription}
       />
-      {error ? (
+      {employees.error ? (
         <SectionError
           message={dict.branchDetail.employeesError}
           retryLabel={dict.branchDetail.retry}
@@ -47,7 +40,7 @@ export default async function AdminEmployeesPage() {
       ) : (
         <EmployeesPanel
           dict={dict}
-          employees={(data ?? []) as EmployeeRow[]}
+          employees={employees.rows}
           branches={branches}
         />
       )}

@@ -2,9 +2,9 @@ import { requireBranch } from "@/lib/auth/guard";
 import { branchLocalDate } from "@/lib/dates";
 import { getEnabledFeatures } from "@/lib/features-server";
 import { getDict } from "@/lib/i18n/get-dictionary";
-import { createClient } from "@/lib/supabase/server";
 
 import { BranchHome } from "./branch-home";
+import { loadBranchHomeData } from "./branch-home/data";
 
 export const dynamic = "force-dynamic";
 
@@ -15,32 +15,15 @@ export default async function BranchHomePage() {
     session.profile.role
   );
 
-  let todayAttendance: {
-    id: string;
-    employee_id: string;
-    first_login: string;
-    last_logout: string | null;
-  }[] = [];
-
-  let products: { id: string; name: string; price: number; quantity: number; photo_url: string | null }[] = [];
-  if (session.branch) {
-    const supabase = await createClient();
-
-    const { data } = await supabase
-      .from("attendance")
-      .select("id, employee_id, first_login, last_logout")
-      .eq("branch_id", session.branch.id)
-      .eq("date", branchLocalDate(session.branch.timezone ?? "UTC"));
-    todayAttendance = data ?? [];
-
-    const { data: prods } = await supabase
-      .from("products")
-      .select("id, name, price, quantity, photo_url")
-      .eq("branch_id", session.branch.id)
-      .eq("is_deleted", false)
-      .order("name", { ascending: true });
-    products = (prods ?? []).map((p) => ({ ...p, price: Number(p.price) }));
-  }
+  // Reads live in `branch-home/data.ts`: plain arguments, no request APIs, so
+  // the loader can be annotated with `"use cache"` once `cacheComponents` is
+  // enabled without touching this page.
+  const { todayAttendance, products } = session.branch
+    ? await loadBranchHomeData(
+        session.branch.id,
+        branchLocalDate(session.branch.timezone ?? "UTC")
+      )
+    : { todayAttendance: [], products: [] };
 
   return (
     <BranchHome

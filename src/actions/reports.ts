@@ -1,7 +1,7 @@
 "use server";
 
 import { getDict } from "@/lib/i18n/get-dictionary";
-import { createClient } from "@/lib/supabase/server";
+import { getSupabase } from "@/lib/supabase/server";
 import { requireOperational } from "@/lib/auth/guard";
 import type { BranchScope } from "@/lib/auth/roles";
 
@@ -111,7 +111,7 @@ export async function getStatsAction(
   const target = resolveBranchTarget(scope, filters.branchId);
   if (!target) return { ok: false, error: dict.reports.notAuthorized };
 
-  const supabase = await createClient();
+  const supabase = await getSupabase();
   const { from, to } = getDateRange(filters.period, filters.startDate, filters.endDate);
 
   let ordersQuery = supabase
@@ -227,7 +227,7 @@ export async function getServiceDistributionAction(
   const target = resolveBranchTarget(scope, filters.branchId);
   if (!target) return { ok: false, error: dict.reports.notAuthorized };
 
-  const supabase = await createClient();
+  const supabase = await getSupabase();
   const { from, to } = getDateRange(filters.period, filters.startDate, filters.endDate);
 
   let itemsQuery = supabase
@@ -283,7 +283,7 @@ export async function getAttendanceAction(
   const target = resolveBranchTarget(scope, filters.branchId);
   if (!target) return { ok: false, error: dict.reports.notAuthorized };
 
-  const supabase = await createClient();
+  const supabase = await getSupabase();
   const { from, to } = getDateRange(filters.period, filters.startDate, filters.endDate);
 
   let attendanceQuery = supabase
@@ -340,7 +340,7 @@ export async function getBranchesAction(): Promise<
   const dict = await getDict();
   const scope = await getReportsScope();
 
-  const supabase = await createClient();
+  const supabase = await getSupabase();
 
   let query = supabase
     .from("branches")

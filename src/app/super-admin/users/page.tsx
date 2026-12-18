@@ -2,8 +2,8 @@ import type { Metadata } from "next";
 
 import { requireSuperAdminArea } from "@/lib/auth/guard";
 import { getDict } from "@/lib/i18n/get-dictionary";
+import { getBranchSummaries } from "@/services/branches.service";
 import { listUsersAction } from "@/super-admin";
-import { createClient } from "@/lib/supabase/server";
 import { UsersBoard } from "@/super-admin/components";
 
 export const metadata: Metadata = {
@@ -14,12 +14,7 @@ export default async function UsersPage() {
   await requireSuperAdminArea();
   const dict = await getDict();
 
-  const supabase = await createClient();
-  const { data: branches } = await supabase
-    .from("branches")
-    .select("id, name, is_active")
-    .is("deleted_at", null)
-    .order("name", { ascending: true });
+  const { rows: branches } = await getBranchSummaries();
 
   const result = await listUsersAction();
 
@@ -27,7 +22,7 @@ export default async function UsersPage() {
     <UsersBoard
       dict={dict}
       users={result.ok ? result.users : []}
-      branches={branches ?? []}
+      branches={branches}
       initialError={result.ok ? null : result.error}
     />
   );

@@ -69,7 +69,7 @@ export default async function RootLayout({
         <body className="min-h-full flex flex-col">
           {children}
           <Toaster />
-          <AppSplash brand="مصبة" tagline={dict.authShell.tagline} />
+          {/* <AppSplash brand="مصبة" tagline={dict.authShell.tagline} /> */}
         </body>
       </html>
     </ClerkProvider>

@@ -2,7 +2,7 @@ import { requireBranch } from "@/lib/auth/guard";
 import { assertBranchReadyForOrder } from "@/lib/attendance";
 import { getEnabledFeatures } from "@/lib/features-server";
 import { getDict } from "@/lib/i18n/get-dictionary";
-import { createClient } from "@/lib/supabase/server";
+import { getBranchStaffPhones } from "@/services/users.service";
 import { listOrdersAction } from "@/actions/orders";
 
 import { OrdersList } from "./orders-list";
@@ -20,7 +20,6 @@ export default async function OrdersPage() {
     );
   }
 
-  const supabase = await createClient();
   const branchId = session.branch.id;
   const features = await getEnabledFeatures(
     session.profile.organization_id,
@@ -33,23 +32,7 @@ export default async function OrdersPage() {
 
   // Employee phones are looked up via the auth profile that matches the
   // employee's name (the employees table stores no phone itself).
-  const { data: branchAccess } = await supabase
-    .from("branch_user_access")
-    .select("user_id")
-    .eq("branch_id", branchId);
-
-  const userIds: string[] = (branchAccess ?? []).map((row) => row.user_id);
-  const { data: staffProfiles } =
-    userIds.length > 0
-      ? await supabase
-          .from("profiles")
-          .select("full_name, phone")
-          .in("id", userIds)
-      : { data: [] };
-
-  const employeePhones = Object.fromEntries(
-    (staffProfiles ?? []).map((profile) => [profile.full_name, profile.phone])
-  );
+  const employeePhones = await getBranchStaffPhones(branchId);
 
   // An employee registered their matricule (check-in) this branch/local day ->
   // they are allowed to add orders. Server truth, distinct from the page gate.

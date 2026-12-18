@@ -1,5 +1,7 @@
 "use client";
 
+
+
 import Link from "next/link";
 import {
   Search,
@@ -36,6 +38,7 @@ import { BranchPageHeader } from "@/components/branch/page-header";
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
@@ -79,7 +82,7 @@ function useDebouncedValue<T>(value: T, delay = 350): T {
   
 }
 
-export function OrdersList({
+export  function  OrdersList({
   dict,
   initialData,
   branchId,
@@ -340,12 +343,12 @@ export function OrdersList({
               <Settings2 />
               <span className="hidden sm:inline">{o.notifyPrefTitle}</span>
             </Button>
-            <Link href="/branch/orders/new" onClick={handleAddOrderClick}>
-              <Button size="lg">
+            <Button asChild size="lg">
+              <Link href="/branch/orders/new" onClick={handleAddOrderClick}>
                 <Plus />
                 {o.add}
-              </Button>
-            </Link>
+              </Link>
+            </Button>
           </>
         }
       />
@@ -357,12 +360,12 @@ export function OrdersList({
             title={o.empty}
             description={o.emptyAction}
             action={
-              <Link href="/branch/orders/new" onClick={handleAddOrderClick}>
-                <Button>
+              <Button asChild>
+                <Link href="/branch/orders/new" onClick={handleAddOrderClick}>
                   <Plus />
                   {o.add}
-                </Button>
-              </Link>
+                </Link>
+              </Button>
             }
           />
         </Card>
@@ -558,6 +561,7 @@ export function OrdersList({
                   <Button
                     variant="outline"
                     size="icon"
+                    aria-label={o.prev}
                     onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
                     disabled={currentPage === 1 || loading}
                   >
@@ -566,6 +570,7 @@ export function OrdersList({
                   <Button
                     variant="outline"
                     size="icon"
+                    aria-label={o.next}
                     onClick={() =>
                       setCurrentPage((p) => Math.min(data.totalPages, p + 1))
                     }
@@ -661,7 +666,9 @@ export function OrdersList({
               {o.notifyPrefTitle}
             </DialogTitle>
           </DialogHeader>
-          <p className="text-muted-foreground text-sm">{o.notifyPrefDescription}</p>
+          <DialogDescription className="text-sm">
+            {o.notifyPrefDescription}
+          </DialogDescription>
           <div className="grid gap-2">
             {(
               [

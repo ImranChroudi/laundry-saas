@@ -8,7 +8,7 @@ import { createServiceClient } from "@/lib/supabase/service";
 import { createOrganizationSchema } from "@/lib/validators/onboarding";
 
 export type CreateOrganizationResult =
-  | { ok: true; redirectTo: "/admin" }
+  | { ok: true; redirectTo: string }
   | { ok: false; error: string };
 
 /**
@@ -142,5 +142,7 @@ export async function createOrganizationAction(
 
   revalidatePath("/admin");
   revalidatePath("/super-admin");
-  return { ok: true, redirectTo: "/admin" };
+  // A brand-new organization has no branch yet; every operational page needs
+  // one, so onboarding continues directly on the first-branch form.
+  return { ok: true, redirectTo: "/admin/branches?new=1" };
 }

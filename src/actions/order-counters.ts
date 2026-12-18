@@ -10,7 +10,7 @@ import {
 } from "@/lib/auth/guard";
 import { canOperate } from "@/lib/auth/roles";
 import { getDict } from "@/lib/i18n/get-dictionary";
-import { createClient } from "@/lib/supabase/server";
+import { getSupabase } from "@/lib/supabase/server";
 import {
   increaseOrderCounterSchema,
 } from "@/lib/validators/branch-operations";
@@ -35,7 +35,7 @@ export async function increaseOrderCounterAction(
   input: unknown
 ): Promise<CounterActionResult> {
   const dict = await getDict();
-  const supabase = await createClient();
+  const supabase = await getSupabase();
 
   const session = await getSessionProfile();
   if (!session || !session.profile.is_active || !canOperate(session.profile.role)) {

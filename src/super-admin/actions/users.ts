@@ -7,7 +7,7 @@ import { isClerkEmailTakenError, isClerkPasswordPolicyError } from "@/lib/clerk/
 import { requireSuperAdmin, type AdminUser } from "@/lib/auth/guard";
 import type { Dict } from "@/lib/i18n/dictionaries";
 import { getDict } from "@/lib/i18n/get-dictionary";
-import { createClient } from "@/lib/supabase/server";
+import { getSupabase } from "@/lib/supabase/server";
 import { createServiceClient } from "@/lib/supabase/service";
 import type { Database } from "@/types/database";
 import {
@@ -125,7 +125,7 @@ export async function listUsersAction(
     return { ok: false, error: dict.userManagement.genericError };
   }
 
-  const supabase = await createClient();
+  const supabase = await getSupabase();
   const { data, error } = await supabase
     .from("profiles")
     .select(

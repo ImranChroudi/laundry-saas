@@ -1,7 +1,7 @@
 import type { BranchOption } from "@/components/admin/branch-select";
 import type { AdminUser } from "@/lib/auth/guard";
 import { formatSupabaseError } from "@/lib/supabase/errors";
-import type { createClient } from "@/lib/supabase/server";
+import type { getSupabase } from "@/lib/supabase/server";
 
 const NO_BRANCH = "00000000-0000-0000-0000-000000000000";
 
@@ -13,7 +13,7 @@ const NO_BRANCH = "00000000-0000-0000-0000-000000000000";
  * the page data are fetched from a single client.
  */
 export async function fetchAccessibleBranches(
-  supabase: Awaited<ReturnType<typeof createClient>>,
+  supabase: Awaited<ReturnType<typeof getSupabase>>,
   session: AdminUser
 ): Promise<BranchOption[]> {
   const scope = session.access.branchScope;

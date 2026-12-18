@@ -3,7 +3,7 @@
 import { requireAdmin } from "@/lib/auth/guard";
 import { ROLE } from "@/lib/auth/roles";
 import { utcToday, utcYesterday } from "@/lib/dates";
-import { createClient } from "@/lib/supabase/server";
+import { getSupabase } from "@/lib/supabase/server";
 
 export type DashboardAttendanceRow = {
   id: string;
@@ -95,7 +95,7 @@ export async function getAdminDashboardAction(): Promise<AdminDashboardResult> {
     return { ok: false, error: "unauthorized" };
   }
 
-  const supabase = await createClient();
+  const supabase = await getSupabase();
 
   const branchScope =
     session.profile.role === ROLE.SUPER_ADMIN

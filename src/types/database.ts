@@ -463,6 +463,7 @@ export type Database = {
           price: number;
           has_serial: boolean;
           serial_number: string | null;
+          category_id: string | null;
           image_url: string | null;
           show_in_store: boolean;
           deleted_at: string | null;
@@ -477,6 +478,7 @@ export type Database = {
           price?: number;
           has_serial?: boolean;
           serial_number?: string | null;
+          category_id?: string | null;
           image_url?: string | null;
           show_in_store?: boolean;
           deleted_at?: string | null;
@@ -490,6 +492,7 @@ export type Database = {
           price?: number;
           has_serial?: boolean;
           serial_number?: string | null;
+          category_id?: string | null;
           image_url?: string | null;
           show_in_store?: boolean;
           deleted_at?: string | null;
@@ -499,6 +502,52 @@ export type Database = {
         Relationships: [
           {
             foreignKeyName: "services_branch_id_fkey";
+            columns: ["branch_id"];
+            isOneToOne: false;
+            referencedRelation: "branches";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "services_category_id_fkey";
+            columns: ["category_id"];
+            isOneToOne: false;
+            referencedRelation: "service_categories";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      service_categories: {
+        Row: {
+          id: string;
+          branch_id: string;
+          name: string;
+          sort_order: number;
+          deleted_at: string | null;
+          is_deleted: boolean;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          branch_id: string;
+          name: string;
+          sort_order?: number;
+          deleted_at?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          branch_id?: string;
+          name?: string;
+          sort_order?: number;
+          deleted_at?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "service_categories_branch_id_fkey";
             columns: ["branch_id"];
             isOneToOne: false;
             referencedRelation: "branches";

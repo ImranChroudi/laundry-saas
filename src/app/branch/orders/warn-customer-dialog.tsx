@@ -130,10 +130,10 @@ export function WarnCustomerDialog({
                 </p>
                 <div className="flex flex-wrap gap-2">
                   <Button
-                    variant="outline"
+                    variant="whatsapp"
                     size="sm"
                     disabled={warning}
-                    className="h-9 border-transparent bg-[#25D366] text-white shadow-sm shadow-emerald-600/25 hover:bg-[#1DB954] hover:text-white"
+                    className="h-9"
                     onClick={onWhatsApp}
                   >
                     <MessageCircle />

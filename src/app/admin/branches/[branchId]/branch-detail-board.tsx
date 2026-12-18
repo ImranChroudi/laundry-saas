@@ -37,6 +37,7 @@ import type {
   ProductRow,
   ProductSaleRow,
   RecentOrderRow,
+  ServiceCategoryRow,
   ServiceRow,
 } from "./types";
 
@@ -59,6 +60,7 @@ export function BranchDetailBoard({
   branch,
   employees,
   services,
+  categories,
   expenses,
   products,
   productSales,
@@ -79,6 +81,7 @@ export function BranchDetailBoard({
   enabledFeatures: string[];
   employees: EmployeeRow[];
   services: ServiceRow[];
+  categories: ServiceCategoryRow[];
   expenses: ExpenseRow[];
   products: ProductRow[];
   productSales: ProductSaleRow[];
@@ -93,6 +96,8 @@ export function BranchDetailBoard({
   canManageCounter: boolean;
   errors: BranchSectionErrors;
 }) {
+  
+
   const d = dict.branchDetail;
   const productsEnabled = enabledFeatures.includes("products");
   const expensesEnabled = enabledFeatures.includes("expenses");
@@ -146,6 +151,7 @@ export function BranchDetailBoard({
             branchId={branch.id}
             products={products}
             lowStockEnabled={lowStockEnabled}
+            enabledFeatures={enabledFeatures}
           />
         );
       case "productSales":
@@ -166,7 +172,13 @@ export function BranchDetailBoard({
         return errors.services ? (
           <SectionError message={d.servicesError} retryLabel={retryLabel} />
         ) : (
-          <ServicesPanel dict={dict} branchId={branch.id} services={services} />
+          <ServicesPanel
+            dict={dict}
+            branchId={branch.id}
+            services={services}
+            categories={categories}
+            enabledFeatures={enabledFeatures}
+          />
         );
       case "orders":
         return errors.orders ? (

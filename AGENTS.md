@@ -6,4 +6,12 @@ This version has breaking changes — APIs, conventions, and file structure may 
 
 This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
 
+
+# Rules
+
+After you finish every task, do the following:
+1. Run `git status` and `git diff` to review what changed.
+2. Suggest a commit message in Conventional Commits format
+   (e.g. `feat: add login form`).
+3. Run git add -A and git commit -m "<message>".
 <!-- END:nextjs-agent-rules -->

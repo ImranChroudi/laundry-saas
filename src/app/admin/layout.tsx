@@ -1,13 +1,17 @@
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
+import { redirect } from "next/navigation";
 
 import { AdminMobileMenuButton } from "@/components/admin/admin-mobile-menu-button";
 import { AdminNav } from "@/components/admin/admin-nav";
 import { DashboardShell } from "@/components/layout/dashboard-shell";
+import {
+  fetchSidebarBranches,
+  organizationHasBranches,
+} from "@/lib/admin/layout-data";
 import { requireAdmin } from "@/lib/auth/guard";
 import { ROLE } from "@/lib/auth/roles";
 import { getEnabledFeatures } from "@/lib/features-server";
 import { getDict, getLang } from "@/lib/i18n/get-dictionary";
-import { createClient } from "@/lib/supabase/server";
 
 export default async function AdminLayout({
   children,
@@ -20,30 +24,31 @@ export default async function AdminLayout({
   const cookieStore = await cookies();
   const sidebarCollapsed =
     cookieStore.get("admin-sidebar")?.value === "collapsed";
-  const features = await getEnabledFeatures(
-    session.profile.organization_id,
-    session.profile.role
-  );
+  const [features, branches] = await Promise.all([
+    getEnabledFeatures(session.profile.organization_id, session.profile.role),
+    fetchSidebarBranches(session),
+  ]);
 
-  // Branches the signed-in admin can operate on, used by the sidebar to keep
-  // the branch sections (attendance, cash, orders, …) one click away.
-  const supabase = await createClient();
-  const branchQuery = supabase
-    .from("branches")
-    .select("id, name")
-    .is("deleted_at", null)
-    .order("name");
+  // `x-pathname` is written by `src/proxy.ts`; layouts do not receive the URL.
+  const pathname = (
+    (await headers()).get("x-pathname") ?? ""
+  ).replace(/\/+$/, "");
+  const isFirstBranchPage = pathname === "/admin/branches";
 
-  let branches: { id: string; name: string }[] = [];
-  if (session.profile.role === ROLE.SUPER_ADMIN) {
-    const { data } = await branchQuery;
-    branches = data ?? [];
-  } else {
-    const branchIds = session.access.branchScope.branchIds;
-    if (branchIds.length > 0) {
-      const { data } = await branchQuery.in("id", branchIds);
-      branches = data ?? [];
-    }
+  // A self-service organization starts with no branch. Every operational page
+  // (products, services, orders, …) assumes a branch exists, so keep the admin
+  // on the first-branch form until one is created. `/admin/branches` itself is
+  // exempt — that is where the form lives — which also avoids a redirect loop.
+  if (
+    session.profile.role === ROLE.ADMIN &&
+    branches.length === 0 &&
+    pathname.length > 0 &&
+    !isFirstBranchPage
+  ) {
+    const hasBranches = await organizationHasBranches(
+      session.profile.organization_id
+    );
+    if (!hasBranches) redirect("/admin/branches?new=1");
   }
 
   return (

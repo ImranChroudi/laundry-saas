@@ -2,7 +2,12 @@ import { requireBranch } from "@/lib/auth/guard";
 import { assertBranchReadyForOrder } from "@/lib/attendance";
 import { getEnabledFeatures } from "@/lib/features-server";
 import { getDict } from "@/lib/i18n/get-dictionary";
-import { createClient } from "@/lib/supabase/server";
+import { getBranchOrderFormCustomers } from "@/services/customers.service";
+import { getOrderForEdit } from "@/services/orders.service";
+import {
+  getBranchOrderFormCategories,
+  getBranchOrderFormServices,
+} from "@/services/services.service";
 import { TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
@@ -70,53 +75,25 @@ export default async function NewOrderPage({
 
   const editOrderId = params.edit;
 
-  const supabase = await createClient();
+  // Branch catalog: only live services, grouped by their categories.
+  const { rows: services } = await getBranchOrderFormServices(branchId);
+  const { rows: categories } = await getBranchOrderFormCategories(branchId);
 
-  // Fetch branch services
-  const { data: services } = await supabase
-    .from("services")
-    .select("id, name, price, has_serial, serial_number")
-    .eq("branch_id", branchId)
-    .eq("is_deleted", false)
-    .order("name");
+  // Branch customers to search over when picking the order's customer.
+  const { rows: customers } = await getBranchOrderFormCustomers(branchId);
 
-  // Fetch branch customers for search
-  const { data: customers } = await supabase
-    .from("customers")
-    .select("id, name, phone, customer_number")
-    .eq("branch_id", branchId)
-    .eq("is_deleted", false)
-    .order("name");
-
-  // If editing, fetch the existing order
-  let existingOrder = null;
-  if (editOrderId) {
-    const { data: order } = await supabase
-      .from("orders")
-      .select(`
-        *,
-        order_items (
-          id,
-          service_id,
-          service_name,
-          unit_price,
-          quantity,
-          serial_number,
-          basket_numbers
-        )
-      `)
-      .eq("id", editOrderId)
-      .eq("branch_id", branchId)
-      .single();
-    existingOrder = order;
-  }
+  // When editing, load the existing order with its line items.
+  const existingOrder = editOrderId
+    ? await getOrderForEdit(editOrderId, branchId)
+    : null;
 
   return (
     <AddOrderForm
       dict={dict}
       branchId={branchId}
-      services={services ?? []}
-      customers={customers ?? []}
+      services={services}
+      categories={categories}
+      customers={customers}
       existingOrder={existingOrder}
       employeeId={session.profile.id}
       features={features}

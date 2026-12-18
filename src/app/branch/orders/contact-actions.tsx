@@ -38,8 +38,7 @@ export function ContactActions({
   const coloredClass = colored
     ? {
         call: "h-10 border-transparent bg-blue-600 text-white shadow-sm shadow-blue-600/25 hover:bg-blue-700 hover:text-white sm:h-9",
-        whatsapp:
-          "h-10 border-transparent bg-[#25D366] text-white shadow-sm shadow-emerald-600/25 hover:bg-[#1DB954] hover:text-white sm:h-9",
+        whatsapp: "h-10 sm:h-9",
         sms: "h-10 border-transparent bg-violet-600 text-white shadow-sm shadow-violet-600/25 hover:bg-violet-700 hover:text-white sm:h-9",
       }
     : { call: undefined, whatsapp: undefined, sms: undefined };
@@ -58,7 +57,7 @@ export function ContactActions({
         </a>
       </Button>
       <Button
-        variant="outline"
+        variant={colored ? "whatsapp" : "outline"}
         size="sm"
         className={coloredClass.whatsapp}
         asChild

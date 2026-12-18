@@ -2,7 +2,7 @@
 
 import { requireFinancial } from "@/lib/auth/guard";
 import { getDict } from "@/lib/i18n/get-dictionary";
-import { createClient } from "@/lib/supabase/server";
+import { getSupabase } from "@/lib/supabase/server";
 
 export type FinanceTotals = {
   revenue: number;
@@ -75,7 +75,7 @@ export async function getFinancialReportAction(args: {
   const session = await requireFinancial();
   const dict = await getDict();
 
-  const supabase = await createClient();
+  const supabase = await getSupabase();
 
   let from: string | null = null;
   let to: string | null = null;

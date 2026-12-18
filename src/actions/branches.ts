@@ -19,7 +19,7 @@ import { canOperate } from "@/lib/auth/roles";
 import { getDict } from "@/lib/i18n/get-dictionary";
 import type { Dict } from "@/lib/i18n/dictionaries";
 import { parseMapCoords } from "@/lib/maps";
-import { createClient } from "@/lib/supabase/server";
+import { getSupabase } from "@/lib/supabase/server";
 import { createServiceClient } from "@/lib/supabase/service";
 import {
   branchIdSchema,
@@ -203,7 +203,7 @@ export async function updateBranchAction(
   const access = await requireBranchAccess(parsed.data.id);
   if (!access.ok) return access;
 
-  const supabase = await createClient();
+  const supabase = await getSupabase();
   const coords = parseMapCoords(parsed.data.mapUrl);
 
   const { data: current } = await supabase
@@ -272,7 +272,7 @@ export async function setBranchActiveAction(
   const access = await requireBranchAccess(parsed.data.id);
   if (!access.ok) return access;
 
-  const supabase = await createClient();
+  const supabase = await getSupabase();
   const { error } = await supabase
     .from("branches")
     .update({ is_active: parsed.data.active })
@@ -299,7 +299,7 @@ export async function softDeleteBranchAction(
   const access = await requireBranchAccess(parsed.data.id);
   if (!access.ok) return access;
 
-  const supabase = await createClient();
+  const supabase = await getSupabase();
 
   // Check if branch has any orders
   const { data: orders, error: ordersError } = await supabase
@@ -385,7 +385,7 @@ export async function restoreBranchAction(
   const access = await requireBranchAccess(parsed.data.id);
   if (!access.ok) return access;
 
-  const supabase = await createClient();
+  const supabase = await getSupabase();
   const { error } = await supabase
     .from("branches")
     .update({ deleted_at: null })

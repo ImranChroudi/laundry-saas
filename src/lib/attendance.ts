@@ -1,5 +1,5 @@
 import { branchLocalDate } from "@/lib/dates";
-import { createClient } from "@/lib/supabase/server";
+import { getSupabase } from "@/lib/supabase/server";
 
 export type OrderReadiness =
   | { ok: true }
@@ -16,7 +16,7 @@ export type OrderReadiness =
 export async function assertBranchReadyForOrder(
   branchId: string
 ): Promise<OrderReadiness> {
-  const supabase = await createClient();
+  const supabase = await getSupabase();
 
   const { data: branch } = await supabase
     .from("branches")

@@ -2,13 +2,14 @@
  * Dev helper: seed realistic test orders for one branch.
  *
  *   npm run seed-orders -- --count=100
- *   npm run seed-orders -- --branch="Main" --count=100
+ *   npm run seed-orders -- --branch="Main" --count=100 --services=30 --products=30
  *   npm run seed-orders -- --clean        # remove what this script created
  *   npm run seed-orders -- --dry-run      # print the plan, write nothing
  *
  * Everything it creates is tagged so it can be removed cleanly:
  *   - orders are attributed to the employee "Seed Bot" (matricule SEED)
  *   - customers are named "Test Customer N" with phones 06000000NN
+ *   - services/products are named "Test Service/Product N — ..."
  * Cash balances are NOT touched (no paid_at cash sync, no cash log rows).
  *
  * Requires NEXT_PUBLIC_SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY in .env.local.
@@ -32,6 +33,8 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 type Args = {
   branch?: string;
   count: number;
+  services: number;
+  products: number;
   clean: boolean;
   dryRun: boolean;
 };
@@ -59,7 +62,13 @@ function loadLocalEnv(file = ".env.local"): void {
 }
 
 function parseArgs(argv: string[]): Args {
-  const args: Args = { count: 100, clean: false, dryRun: false };
+  const args: Args = {
+    count: 100,
+    services: 0,
+    products: 0,
+    clean: false,
+    dryRun: false,
+  };
   for (const raw of argv) {
     const [key, value] = raw.split("=", 2);
     switch (key) {
@@ -68,6 +77,12 @@ function parseArgs(argv: string[]): Args {
         break;
       case "--count":
         args.count = Math.max(1, Math.min(1000, Number(value) || 100));
+        break;
+      case "--services":
+        args.services = Math.max(0, Math.min(100, Number(value) || 0));
+        break;
+      case "--products":
+        args.products = Math.max(0, Math.min(100, Number(value) || 0));
         break;
       case "--clean":
         args.clean = true;
@@ -188,32 +203,172 @@ async function ensureSeedEmployee(
   return created.id;
 }
 
-async function ensureServices(
+const SERVICE_CATALOG = [
+  "غسيل عادي",
+  "غسيل وكوي",
+  "تنظيف جاف",
+  "كي القمصان",
+  "كي البنطلونات",
+  "غسيل الملابس الداخلية",
+  "غسيل الفراش",
+  "غسيل الأغطية",
+  "تنظيف السجاد",
+  "تنظيف الستائر",
+  "تنظيف المعاطف",
+  "غسيل الأحذية",
+  "تلميع الأحذية",
+  "غسيل الحقائب",
+  "تنظيف البدلات",
+  "غسيل الجينز",
+  "غسيل الصوف",
+  "تنظيف الحرير",
+  "غسيل ملابس الأطفال",
+  "غسيل الملابس الرياضية",
+  "تنظيف الكنب",
+  "تنظيف المراتب",
+  "غسيل المناشف",
+  "غسيل الفوط",
+  "غسيل القفازات",
+  "غسيل القبعات",
+  "تنظيف ربطة العنق",
+  "غسيل الجوارب",
+  "غسيل السترات",
+  "غسيل المعاطف الشتوية",
+] as const;
+
+const PRODUCT_CATALOG = [
+  "مسحوق غسيل 5 كغ",
+  "مسحوق غسيل 10 كغ",
+  "سائل غسيل 3 لتر",
+  "منعم أقمشة 2 لتر",
+  "مبيض 1 لتر",
+  "مزيل بقع",
+  "صابون سائل لليدين",
+  "معطر ملابس",
+  "أكياس غسيل",
+  "علاقات ملابس",
+  "فرشاة تنظيف",
+  "إسفنجة تنظيف",
+  "قفازات مطاطية",
+  "ممسحة أرضية",
+  "دلو بلاستيكي",
+  "سلة غسيل",
+  "مشابك غسيل",
+  "طاولة كي",
+  "مكواة بخار",
+  "كيس ضغط الملابس",
+  "حقيبة سفر",
+  "منظم خزانة",
+  "عطر خزانة",
+  "كرات تجفيف",
+  "صفائح تجفيف",
+  "فرشاة أحذية",
+  "ملمع أحذية",
+  "قماش ميكروفايبر",
+  "بخاخ تنظيف زجاج",
+  "منظف أرضيات",
+] as const;
+
+function numberedName(prefix: string, index: number, catalog: readonly string[]) {
+  const n = String(index + 1).padStart(2, "0");
+  return `${prefix} ${n} — ${catalog[index % catalog.length]}`;
+}
+
+async function listServices(
   supabase: SupabaseClient<Database>,
   branchId: string
 ) {
-  const select = () =>
-    supabase
-      .from("services")
-      .select("id, name, price")
-      .eq("branch_id", branchId)
-      .eq("is_deleted", false)
-      .order("name");
-
-  let { data, error } = await select();
+  const { data, error } = await supabase
+    .from("services")
+    .select("id, name, price")
+    .eq("branch_id", branchId)
+    .eq("is_deleted", false)
+    .order("name");
   if (error) throw error;
-  if (data && data.length > 0) return data;
-
-  const { error: createError } = await supabase.from("services").insert([
-    { branch_id: branchId, name: "غسيل عادي", price: 20 },
-    { branch_id: branchId, name: "غسيل وكوي", price: 35 },
-    { branch_id: branchId, name: "تنظيف جاف", price: 50 },
-  ]);
-  if (createError) throw createError;
-  ({ data, error } = await select());
-  if (error) throw error;
-  console.log(`[info] created ${data?.length ?? 0} services for the branch.`);
   return data ?? [];
+}
+
+/**
+ * Creates `count` tagged test services (or 3 defaults when count is 0 and the
+ * branch has none), then returns every active service for order items.
+ */
+async function ensureServices(
+  supabase: SupabaseClient<Database>,
+  branchId: string,
+  count: number
+) {
+  const existing = await listServices(supabase, branchId);
+
+  if (count === 0) {
+    if (existing.length > 0) return existing;
+    const { error } = await supabase.from("services").insert(
+      SERVICE_CATALOG.slice(0, 3).map((name, i) => ({
+        branch_id: branchId,
+        name: numberedName("Test Service", i, SERVICE_CATALOG),
+        price: [20, 35, 50][i],
+      }))
+    );
+    if (error) throw error;
+    console.log("[info] branch had no services; created 3 test services.");
+    return listServices(supabase, branchId);
+  }
+
+  const wanted = Array.from({ length: count }, (_, i) => ({
+    branch_id: branchId,
+    name: numberedName("Test Service", i, SERVICE_CATALOG),
+    price: randomInt(3, 24) * 5,
+    has_serial: i % 7 === 0,
+    show_in_store: i % 2 === 0,
+  }));
+  const known = new Set(existing.map((s) => s.name));
+  const missing = wanted.filter((s) => !known.has(s.name));
+
+  if (missing.length > 0) {
+    const { error } = await supabase.from("services").insert(missing);
+    if (error) throw error;
+  }
+  console.log(
+    `[info] test services: ${missing.length} created, ${count - missing.length} already present (${count} requested).`
+  );
+  return listServices(supabase, branchId);
+}
+
+/** Creates `count` tagged test products; never touches existing products. */
+async function ensureProducts(
+  supabase: SupabaseClient<Database>,
+  branchId: string,
+  count: number
+) {
+  if (count === 0) return 0;
+
+  const { data: existing, error } = await supabase
+    .from("products")
+    .select("name")
+    .eq("branch_id", branchId)
+    .eq("is_deleted", false)
+    .like("name", "Test Product %");
+  if (error) throw error;
+
+  const known = new Set((existing ?? []).map((p) => p.name));
+  const wanted = Array.from({ length: count }, (_, i) => ({
+    branch_id: branchId,
+    name: numberedName("Test Product", i, PRODUCT_CATALOG),
+    price: randomInt(2, 30) * 5,
+    quantity: randomInt(5, 60),
+    show_in_store: i % 3 === 0,
+  }));
+  const missing = wanted.filter((p) => !known.has(p.name));
+
+  if (missing.length > 0) {
+    const { error: createError } = await supabase
+      .from("products")
+      .insert(missing);
+    if (createError) throw createError;
+  }
+  console.log(
+    `[info] test products: ${missing.length} created, ${count - missing.length} already present (${count} requested).`
+  );
+  return count;
 }
 
 async function ensureCustomers(supabase: SupabaseClient<Database>, branchId: string) {
@@ -375,8 +530,43 @@ async function clean(
     }
   }
 
+  const { data: testServices } = await supabase
+    .from("services")
+    .select("id")
+    .eq("branch_id", branch.id)
+    .eq("is_deleted", false)
+    .like("name", "Test Service %");
+  if (testServices && testServices.length > 0) {
+    const { error } = await supabase
+      .from("services")
+      .update({ deleted_at: new Date().toISOString() })
+      .in(
+        "id",
+        testServices.map((s) => s.id)
+      );
+    if (error) throw error;
+  }
+
+  const { data: testProducts } = await supabase
+    .from("products")
+    .select("id")
+    .eq("branch_id", branch.id)
+    .eq("is_deleted", false)
+    .like("name", "Test Product %");
+  if (testProducts && testProducts.length > 0) {
+    const { error } = await supabase
+      .from("products")
+      .update({ is_deleted: true })
+      .in(
+        "id",
+        testProducts.map((product) => product.id)
+      );
+    if (error) throw error;
+  }
+
   console.log(
-    `[clean] removed ${removedOrders} seeded orders and ${removedCustomers} test customers from "${branch.name}".`
+    `[clean] removed ${removedOrders} seeded orders and ${removedCustomers} test customers; ` +
+      `archived ${testServices?.length ?? 0} test services and ${testProducts?.length ?? 0} test products on "${branch.name}".`
   );
 }
 
@@ -413,14 +603,20 @@ async function seed(
   const lastNumber = await resolveLastOrderNumber(supabase, branch.id);
 
   if (args.dryRun) {
+    const parts = [
+      `${args.count} orders (#${lastNumber + 1}..#${lastNumber + args.count})`,
+    ];
+    if (args.services > 0) parts.push(`${args.services} test services`);
+    if (args.products > 0) parts.push(`${args.products} test products`);
     console.log(
-      `[dry-run] would create ${args.count} orders on "${branch.name}" (numbers ${lastNumber + 1}..${lastNumber + args.count}). Nothing written.`
+      `[dry-run] would create ${parts.join(", ")} on "${branch.name}". Nothing written.`
     );
     return;
   }
 
   const employeeId = await ensureSeedEmployee(supabase, branch.id);
-  const services = await ensureServices(supabase, branch.id);
+  const services = await ensureServices(supabase, branch.id, args.services);
+  await ensureProducts(supabase, branch.id, args.products);
   const customers = await ensureCustomers(supabase, branch.id);
   if (customers.length === 0) throw new Error("No customers to attach orders to.");
 
@@ -478,7 +674,8 @@ async function seed(
   }
 
   console.log(
-    `[ok] created ${created} test orders on "${branch.name}" (#${number - created + 1}..#${number}).`
+    `[ok] created ${created} test orders on "${branch.name}" (#${number - created + 1}..#${number}), ` +
+      `${args.services} test services and ${args.products} test products.`
   );
   console.log(`[hint] remove them with: npm run seed-orders -- --clean`);
 }

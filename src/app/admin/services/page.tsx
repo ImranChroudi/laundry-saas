@@ -2,14 +2,16 @@ import type { Metadata } from "next";
 
 import { CatalogPageHeader } from "@/components/admin/catalog-page-header";
 import { requireOperational } from "@/lib/auth/guard";
-import { fetchAccessibleBranches } from "@/lib/admin/branches";
+import {
+  fetchAdminBranchOptions,
+  fetchAdminServiceCategories,
+  fetchAdminServices,
+} from "@/lib/admin/catalog";
+import { getEnabledFeatures } from "@/lib/features-server";
 import { getDict } from "@/lib/i18n/get-dictionary";
-import { formatSupabaseError } from "@/lib/supabase/errors";
-import { createClient } from "@/lib/supabase/server";
 
 import { SectionError } from "../branches/[branchId]/section-error";
 import { ServicesPanel } from "../branches/[branchId]/services-panel";
-import type { ServiceRow } from "../branches/[branchId]/types";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -20,18 +22,13 @@ export const metadata: Metadata = {
 
 export default async function AdminServicesPage() {
   const [session, dict] = await Promise.all([requireOperational(), getDict()]);
-  const supabase = await createClient();
 
-  const [branches, { data, error }] = await Promise.all([
-    fetchAccessibleBranches(supabase, session),
-    supabase.from("services").select("*").order("name", { ascending: true }),
+  const [features, branches, services, categories] = await Promise.all([
+    getEnabledFeatures(session.profile.organization_id, session.profile.role),
+    fetchAdminBranchOptions(session),
+    fetchAdminServices(session),
+    fetchAdminServiceCategories(session),
   ]);
-
-  if (error) {
-    console.error(
-      `[admin/services] query failed: ${formatSupabaseError(error)}`
-    );
-  }
 
   return (
     <div className="grid gap-6">
@@ -39,7 +36,7 @@ export default async function AdminServicesPage() {
         title={dict.catalog.servicesTitle}
         description={dict.catalog.servicesDescription}
       />
-      {error ? (
+      {services.error ? (
         <SectionError
           message={dict.branchDetail.servicesError}
           retryLabel={dict.branchDetail.retry}
@@ -47,8 +44,10 @@ export default async function AdminServicesPage() {
       ) : (
         <ServicesPanel
           dict={dict}
-          services={(data ?? []) as ServiceRow[]}
+          services={services.rows}
+          categories={categories.rows}
           branches={branches}
+          enabledFeatures={features}
         />
       )}
     </div>

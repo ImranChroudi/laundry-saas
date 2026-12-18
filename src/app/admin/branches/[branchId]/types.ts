@@ -60,8 +60,20 @@ export type ServiceRow = {
   price: number;
   has_serial: boolean;
   serial_number: string | null;
+  category_id: string | null;
   image_url: string | null;
   show_in_store: boolean;
+  deleted_at: string | null;
+  is_deleted: boolean;
+  created_at: string;
+  updated_at: string;
+};
+
+export type ServiceCategoryRow = {
+  id: string;
+  branch_id: string;
+  name: string;
+  sort_order: number;
   deleted_at: string | null;
   is_deleted: boolean;
   created_at: string;

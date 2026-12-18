@@ -117,7 +117,7 @@ export function DashboardBoard({
       key: "todayRevenue",
       label: d.todayRevenue,
       icon: <TrendingUp className="size-5" />,
-      accent: "bg-emerald/10 text-emerald",
+      accent: "bg-success/10 text-success",
       render: (r) => formatMoney(dict, r.todayRevenue ?? 0),
     },
     {

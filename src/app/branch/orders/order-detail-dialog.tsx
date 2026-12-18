@@ -23,6 +23,7 @@ import {
   Dialog,
   DialogClose,
   DialogContent,
+  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -138,6 +139,10 @@ function OrderDetailContent({
             </Badge>
           ) : null}
         </DialogTitle>
+        <DialogDescription className="sr-only">
+          {o.orderNumber} #{order.order_number} —{" "}
+          {order.customers?.name ?? o.customerIdRequired}
+        </DialogDescription>
         <div>
           <p className="flex flex-wrap items-center gap-1.5 font-medium">
             {order.customers ? order.customers.name : o.customerIdRequired}

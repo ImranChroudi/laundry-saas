@@ -12,7 +12,7 @@ import {
   type BranchScope,
   type Role,
 } from "@/lib/auth/roles";
-import { createClient } from "@/lib/supabase/server";
+import { getSupabase } from "@/lib/supabase/server";
 import { createServiceClient } from "@/lib/supabase/service";
 import type { Database } from "@/types/database";
 
@@ -275,7 +275,7 @@ export async function buildAdminAccess(profile: {
   id: string;
   role: Role;
 }): Promise<AdminAccess> {
-  const supabase = await createClient();
+  const supabase = await getSupabase();
 
   const { data: accessRows } = await supabase
     .from("branch_user_access")
@@ -419,7 +419,7 @@ export async function requireBranch(): Promise<BranchUserSession> {
   if (canAccessDashboard(profile.role)) redirect(roleHomePath(profile.role));
   if (!isBranchEmployee(profile.role)) redirect("/login?error=no_access");
 
-  const supabase = await createClient();
+  const supabase = await getSupabase();
 
   const { data: access } = await supabase
     .from("branch_user_access")

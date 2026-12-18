@@ -74,7 +74,6 @@ export function ExpensesPanel({
   expenses: ExpenseRow[];
   branches?: BranchOption[];
 }) {
-  console.log("expenses", expenses);
   const router = useRouter();
   const [month, setMonth] = useState<string>("current");
   const [branchFilter, setBranchFilter] = useState("all");

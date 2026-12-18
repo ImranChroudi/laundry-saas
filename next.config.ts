@@ -4,6 +4,7 @@ import withPWA from "next-pwa";
 const nextConfig: NextConfig = {
   turbopack: {},
   /* config options here */
+  
 };
 
 export default withPWA({

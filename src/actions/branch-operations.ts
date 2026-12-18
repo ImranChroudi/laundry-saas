@@ -5,8 +5,9 @@ import { revalidatePath } from "next/cache";
 import { getSessionProfile } from "@/lib/auth/guard";
 import { canOperate } from "@/lib/auth/roles";
 import { adjustBranchCash } from "@/lib/cash";
+import type { Dict } from "@/lib/i18n/dictionaries";
 import { getDict } from "@/lib/i18n/get-dictionary";
-import { createClient } from "@/lib/supabase/server";
+import { getSupabase } from "@/lib/supabase/server";
 import { createServiceClient } from "@/lib/supabase/service";
 import {
   adjustCashSchema,
@@ -17,8 +18,13 @@ import {
   productSchema,
   expenseIdSchema,
   expenseSchema,
+  renameServiceCategorySchema,
+  reorderServiceCategoriesSchema,
+  serviceCategoryIdSchema,
+  serviceCategorySchema,
   serviceIdSchema,
   serviceSchema,
+  serviceUpdateSchema,
   setEmployeeActiveSchema,
 } from "@/lib/validators/branch-operations";
 
@@ -65,7 +71,7 @@ export async function upsertExpenseAction(
   const deductFromCash =
     (input as { deduct_from_cash?: boolean })?.deduct_from_cash === true;
 
-  const supabase = await createClient();
+  const supabase = await getSupabase();
 
   // Optionally deduct the expense from the branch cash balance first, so a
   // failed cash adjustment doesn't leave a dangling expense row.
@@ -128,7 +134,7 @@ export async function deleteExpenseAction(
   const parsed = expenseIdSchema().safeParse(input);
   if (!parsed.success) return { ok: false, error: dict.branchDetail.genericError };
 
-  const supabase = await createClient();
+  const supabase = await getSupabase();
   const { error } = await supabase
     .from("expenses")
     .delete()
@@ -152,7 +158,7 @@ export async function upsertProductAction(
   const parsed = productSchema(dict).safeParse(input);
   if (!parsed.success) return { ok: false, error: dict.branchDetail.genericError };
 
-  const supabase = await createClient();
+  const supabase = await getSupabase();
   const { error } = await supabase.from("products").insert({
     branch_id: parsed.data.branch_id,
     name: parsed.data.name,
@@ -184,7 +190,7 @@ export async function updateProductAction(
     .safeParse(input);
   if (!parsed.success) return { ok: false, error: dict.branchDetail.genericError };
 
-  const supabase = await createClient();
+  const supabase = await getSupabase();
   const { error } = await supabase
     .from("products")
     .update({
@@ -214,7 +220,7 @@ export async function softDeleteProductAction(
   const parsed = productIdSchema().safeParse(input);
   if (!parsed.success) return { ok: false, error: dict.branchDetail.genericError };
 
-  const supabase = await createClient();
+  const supabase = await getSupabase();
   const { error } = await supabase
     .from("products")
     .update({ is_deleted: true })
@@ -237,7 +243,7 @@ export async function restoreProductAction(
   const parsed = productIdSchema().safeParse(input);
   if (!parsed.success) return { ok: false, error: dict.branchDetail.genericError };
 
-  const supabase = await createClient();
+  const supabase = await getSupabase();
   const { error } = await supabase
     .from("products")
     .update({ is_deleted: false })
@@ -272,7 +278,7 @@ export async function upsertEmployeeAction(
   const parsed = employeeSchema(dict).safeParse(input);
   if (!parsed.success) return { ok: false, error: dict.branchDetail.genericError };
 
-  const supabase = await createClient();
+  const supabase = await getSupabase();
   const { error } = await supabase.from("employees").insert({
     branch_id: parsed.data.branch_id,
     name: parsed.data.name,
@@ -319,7 +325,7 @@ export async function updateEmployeeAction(
     .safeParse(input);
   if (!parsed.success) return { ok: false, error: dict.branchDetail.genericError };
 
-  const supabase = await createClient();
+  const supabase = await getSupabase();
   const { error } = await supabase
     .from("employees")
     .update({
@@ -346,7 +352,7 @@ export async function setEmployeeActiveAction(
   const parsed = setEmployeeActiveSchema().safeParse(input);
   if (!parsed.success) return { ok: false, error: dict.branchDetail.genericError };
 
-  const supabase = await createClient();
+  const supabase = await getSupabase();
   const { error } = await supabase
     .from("employees")
     .update({ is_active: parsed.data.active })
@@ -361,6 +367,92 @@ export async function setEmployeeActiveAction(
 
 // ── Services ─────────────────────────────────────────────────────────────────
 
+/**
+ * Resolve the category selected in the service form:
+ *   "none" / missing -> uncategorised
+ *   "new"            -> reuse a same-named category or create it
+ *   uuid             -> verify it belongs to the same branch
+ * Keeping the lookup server-side means a form value can never attach a service
+ * to another branch's category.
+ */
+async function resolveServiceCategory(
+  supabase: Awaited<ReturnType<typeof getSupabase>>,
+  branchId: string,
+  categoryId: string | undefined,
+  categoryName: string | undefined,
+  dict: Dict
+): Promise<{ ok: true; id: string | null } | { ok: false; error: string }> {
+  if (!categoryId || categoryId === "none") return { ok: true, id: null };
+
+  if (categoryId !== "new") {
+    const { data, error } = await supabase
+      .from("service_categories")
+      .select("id, branch_id")
+      .eq("id", categoryId)
+      .maybeSingle();
+
+    if (error || !data || data.branch_id !== branchId) {
+      if (error) console.error("[services] category lookup failed", error);
+      return { ok: false, error: dict.branchDetail.genericError };
+    }
+    return { ok: true, id: data.id };
+  }
+
+  const name = categoryName?.trim();
+  if (!name) return { ok: false, error: dict.branchDetail.categoryRequired };
+
+  const findByName = async () => {
+    const { data, error } = await supabase
+      .from("service_categories")
+      .select("id, name")
+      .eq("branch_id", branchId)
+      .is("deleted_at", null);
+
+    if (error) {
+      console.error("[services] category list failed", error);
+      return null;
+    }
+    return (
+      (data ?? []).find(
+        (row) => row.name.trim().toLowerCase() === name.toLowerCase()
+      ) ?? null
+    );
+  };
+
+  const existing = await findByName();
+  if (existing) return { ok: true, id: existing.id };
+
+  const { data: last } = await supabase
+    .from("service_categories")
+    .select("sort_order")
+    .eq("branch_id", branchId)
+    .is("deleted_at", null)
+    .order("sort_order", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  const { data: created, error } = await supabase
+    .from("service_categories")
+    .insert({
+      branch_id: branchId,
+      name,
+      sort_order: (last?.sort_order ?? -1) + 1,
+    })
+    .select("id")
+    .single();
+
+  if (error || !created) {
+    // Two admins may create the same category at the same moment; the unique
+    // index rejects the second insert, so reuse the row that won.
+    const raced = await findByName();
+    if (raced) return { ok: true, id: raced.id };
+    if (error) console.error("[services] category insert failed", error);
+    return { ok: false, error: dict.branchDetail.genericError };
+  }
+
+  return { ok: true, id: created.id };
+}
+
 export async function upsertServiceAction(
   input: unknown
 ): Promise<BranchActionResult> {
@@ -371,7 +463,17 @@ export async function upsertServiceAction(
   const parsed = serviceSchema(dict).safeParse(input);
   if (!parsed.success) return { ok: false, error: dict.branchDetail.genericError };
 
-  const supabase = await createClient();
+  const supabase = await getSupabase();
+
+  const category = await resolveServiceCategory(
+    supabase,
+    parsed.data.branch_id,
+    parsed.data.category_id,
+    parsed.data.category_name,
+    dict
+  );
+  if (!category.ok) return category;
+
   const { error } = await supabase.from("services").insert({
     branch_id: parsed.data.branch_id,
     name: parsed.data.name,
@@ -380,6 +482,7 @@ export async function upsertServiceAction(
     serial_number: parsed.data.has_serial
       ? parsed.data.serial_number?.trim() || null
       : null,
+    category_id: category.id,
     image_url: parsed.data.image_url || null,
     show_in_store: parsed.data.show_in_store,
   });
@@ -397,12 +500,20 @@ export async function updateServiceAction(
   const auth = await checkAdmin();
   if (!auth.ok) return auth;
 
-  const parsed = serviceSchema(dict)
-    .extend({ id: serviceIdSchema().shape.id })
-    .safeParse(input);
+  const parsed = serviceUpdateSchema(dict).safeParse(input);
   if (!parsed.success) return { ok: false, error: dict.branchDetail.genericError };
 
-  const supabase = await createClient();
+  const supabase = await getSupabase();
+
+  const category = await resolveServiceCategory(
+    supabase,
+    parsed.data.branch_id,
+    parsed.data.category_id,
+    parsed.data.category_name,
+    dict
+  );
+  if (!category.ok) return category;
+
   const { error } = await supabase
     .from("services")
     .update({
@@ -412,6 +523,7 @@ export async function updateServiceAction(
       serial_number: parsed.data.has_serial
         ? parsed.data.serial_number?.trim() || null
         : null,
+      category_id: category.id,
       image_url: parsed.data.image_url || null,
       show_in_store: parsed.data.show_in_store,
     })
@@ -434,7 +546,7 @@ export async function softDeleteServiceAction(
   const parsed = serviceIdSchema().safeParse(input);
   if (!parsed.success) return { ok: false, error: dict.branchDetail.genericError };
 
-  const supabase = await createClient();
+  const supabase = await getSupabase();
   const { error } = await supabase
     .from("services")
     .update({ deleted_at: new Date().toISOString() })
@@ -457,7 +569,7 @@ export async function restoreServiceAction(
   const parsed = serviceIdSchema().safeParse(input);
   if (!parsed.success) return { ok: false, error: dict.branchDetail.genericError };
 
-  const supabase = await createClient();
+  const supabase = await getSupabase();
   const { error } = await supabase
     .from("services")
     .update({ deleted_at: null })
@@ -465,6 +577,175 @@ export async function restoreServiceAction(
     .eq("branch_id", parsed.data.branch_id);
 
   if (error) return { ok: false, error: dict.branchDetail.genericError };
+
+  refreshBranch(parsed.data.branch_id);
+  return { ok: true };
+}
+
+// ── Service categories ──────────────────────────────────────────────────────
+
+export async function createServiceCategoryAction(
+  input: unknown
+): Promise<BranchActionResult> {
+  const dict = await getDict();
+  const auth = await checkAdmin();
+  if (!auth.ok) return auth;
+
+  const parsed = serviceCategorySchema(dict).safeParse(input);
+  if (!parsed.success) return { ok: false, error: dict.branchDetail.genericError };
+
+  const supabase = await getSupabase();
+
+  const { data: rows, error: listError } = await supabase
+    .from("service_categories")
+    .select("id, name")
+    .eq("branch_id", parsed.data.branch_id)
+    .is("deleted_at", null);
+
+  if (listError) {
+    console.error("[service-categories] list failed", listError);
+    return { ok: false, error: dict.branchDetail.genericError };
+  }
+
+  const wanted = parsed.data.name.toLowerCase();
+  if ((rows ?? []).some((row) => row.name.trim().toLowerCase() === wanted)) {
+    return { ok: false, error: dict.branchDetail.categoryDuplicate };
+  }
+
+  const { data: last } = await supabase
+    .from("service_categories")
+    .select("sort_order")
+    .eq("branch_id", parsed.data.branch_id)
+    .is("deleted_at", null)
+    .order("sort_order", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  const { error } = await supabase.from("service_categories").insert({
+    branch_id: parsed.data.branch_id,
+    name: parsed.data.name,
+    sort_order: (last?.sort_order ?? -1) + 1,
+  });
+
+  if (error) {
+    if (error.code === "23505") {
+      return { ok: false, error: dict.branchDetail.categoryDuplicate };
+    }
+    console.error("[service-categories] insert failed", error);
+    return { ok: false, error: dict.branchDetail.genericError };
+  }
+
+  refreshBranch(parsed.data.branch_id);
+  return { ok: true };
+}
+
+export async function renameServiceCategoryAction(
+  input: unknown
+): Promise<BranchActionResult> {
+  const dict = await getDict();
+  const auth = await checkAdmin();
+  if (!auth.ok) return auth;
+
+  const parsed = renameServiceCategorySchema(dict).safeParse(input);
+  if (!parsed.success) return { ok: false, error: dict.branchDetail.genericError };
+
+  const supabase = await getSupabase();
+  const { data, error } = await supabase
+    .from("service_categories")
+    .update({ name: parsed.data.name })
+    .eq("id", parsed.data.id)
+    .eq("branch_id", parsed.data.branch_id)
+    .is("deleted_at", null)
+    .select("id");
+
+  if (error) {
+    if (error.code === "23505") {
+      return { ok: false, error: dict.branchDetail.categoryDuplicate };
+    }
+    console.error("[service-categories] rename failed", error);
+    return { ok: false, error: dict.branchDetail.genericError };
+  }
+  if (!data || data.length === 0) {
+    return { ok: false, error: dict.branchDetail.genericError };
+  }
+
+  refreshBranch(parsed.data.branch_id);
+  return { ok: true };
+}
+
+export async function deleteServiceCategoryAction(
+  input: unknown
+): Promise<BranchActionResult> {
+  const dict = await getDict();
+  const auth = await checkAdmin();
+  if (!auth.ok) return auth;
+
+  const parsed = serviceCategoryIdSchema(dict).safeParse(input);
+  if (!parsed.success) return { ok: false, error: dict.branchDetail.genericError };
+
+  const supabase = await getSupabase();
+
+  // Move the services to "uncategorised" first, so a failed trash never leaves
+  // rows pointing at a category the UI no longer offers.
+  const { error: detachError } = await supabase
+    .from("services")
+    .update({ category_id: null })
+    .eq("branch_id", parsed.data.branch_id)
+    .eq("category_id", parsed.data.id);
+
+  if (detachError) {
+    console.error("[service-categories] detach services failed", detachError);
+    return { ok: false, error: dict.branchDetail.genericError };
+  }
+
+  const { data, error } = await supabase
+    .from("service_categories")
+    .update({ deleted_at: new Date().toISOString() })
+    .eq("id", parsed.data.id)
+    .eq("branch_id", parsed.data.branch_id)
+    .is("deleted_at", null)
+    .select("id");
+
+  if (error) {
+    console.error("[service-categories] delete failed", error);
+    return { ok: false, error: dict.branchDetail.genericError };
+  }
+  if (!data || data.length === 0) {
+    return { ok: false, error: dict.branchDetail.genericError };
+  }
+
+  refreshBranch(parsed.data.branch_id);
+  return { ok: true };
+}
+
+export async function reorderServiceCategoriesAction(
+  input: unknown
+): Promise<BranchActionResult> {
+  const dict = await getDict();
+  const auth = await checkAdmin();
+  if (!auth.ok) return auth;
+
+  const parsed = reorderServiceCategoriesSchema(dict).safeParse(input);
+  if (!parsed.success) return { ok: false, error: dict.branchDetail.genericError };
+
+  const supabase = await getSupabase();
+  const results = await Promise.all(
+    parsed.data.ids.map((id, index) =>
+      supabase
+        .from("service_categories")
+        .update({ sort_order: index })
+        .eq("id", id)
+        .eq("branch_id", parsed.data.branch_id)
+    )
+  );
+
+  if (results.some((result) => result.error)) {
+    console.error(
+      "[service-categories] reorder failed",
+      results.map((result) => result.error).filter(Boolean)
+    );
+    return { ok: false, error: dict.branchDetail.genericError };
+  }
 
   refreshBranch(parsed.data.branch_id);
   return { ok: true };
@@ -485,7 +766,7 @@ async function setCatalogVisibility(
     return { ok: false, error: dict.branchDetail.genericError };
   }
 
-  const supabase = await createClient();
+  const supabase = await getSupabase();
   const { error } = await supabase
     .from(table)
     .update({ show_in_store: parsed.data.visible })
@@ -526,7 +807,7 @@ export async function adjustCashAction(
   const parsed = adjustCashSchema(dict).safeParse(input);
   if (!parsed.success) return { ok: false, error: dict.branchDetail.genericError };
 
-  const supabase = await createClient();
+  const supabase = await getSupabase();
   const session = await getSessionProfile();
   if (!session) {
     return { ok: false, error: dict.branchDetail.notAuthorized };

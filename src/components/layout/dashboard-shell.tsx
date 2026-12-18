@@ -22,16 +22,17 @@ export function DashboardShell({
   return (
     <div className="flex min-h-dvh flex-col">
       <header className="sticky top-0 z-40 flex items-center justify-between border-b bg-background/80 px-4 py-3 backdrop-blur-md supports-backdrop-filter:backdrop-blur-md">
-        <div className="flex items-center gap-2.5">
-          {mobileMenu}
-          <img src="/logo.png" alt={dict.brand} className="size-8 rounded-xl" />
-          <span className="font-heading text-lg font-semibold">{dict.brand}</span>
-        </div>
+        
         <div className="flex items-center gap-3">
           <span className="text-muted-foreground hidden text-sm sm:inline">
             {profileName}
           </span>
           <SignOutButton dict={dict} />
+        </div>
+
+        <div className="flex items-center gap-2.5">
+          {mobileMenu}
+          <img src="/logo.png" alt={dict.brand} className="w-[120px]"/>
         </div>
       </header>
       <div className="flex flex-1">
