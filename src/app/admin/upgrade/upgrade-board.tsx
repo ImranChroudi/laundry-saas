@@ -284,6 +284,8 @@ export function UpgradeBoard({
                           clientId={clientId}
                           sandbox={sandbox}
                           planId={plan.id}
+                          amountUsd={priceUsd}
+                          planName={plan.name}
                         />
                         <p className="text-muted-foreground text-center text-[11px] leading-relaxed">
                           {dict.upgrade.upgradeHint.replace(

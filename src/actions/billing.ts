@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { headers } from "next/headers";
 import { z } from "zod";
 
 import { requireAdmin } from "@/lib/auth/guard";
@@ -45,6 +46,9 @@ export type PlanChangeResult = { ok: true } | { ok: false; error: string };
 
 const createOrderSchema = z.object({
   planId: z.string().trim().min(1).max(80).optional(),
+  // `card` prepares the order for PayPal's embedded card fields; `paypal`
+  // (default) is the wallet button.
+  method: z.enum(["paypal", "card"]).optional(),
 });
 
 const captureOrderSchema = z.object({
@@ -71,6 +75,38 @@ type OrgBillingRecord = {
 
 const ORG_BILLING_COLUMNS =
   "id, plan_id, subscription_status, trial_ends_at, current_period_start, current_period_end, grace_ends_at, pending_plan_id, pending_plan_effective_at";
+
+/**
+ * Public origin used for PayPal's 3DS return/cancel URLs. `APP_URL` wins; in
+ * deployments where it is unset we fall back to the incoming request host.
+ */
+async function resolveAppOrigin(): Promise<string | null> {
+  const configured = process.env.APP_URL?.trim();
+  if (configured) return configured.replace(/\/+$/, "");
+  try {
+    const requestHeaders = await headers();
+    const host = (
+      requestHeaders.get("x-forwarded-host") ??
+      requestHeaders.get("host") ??
+      ""
+    )
+      .split(",")[0]
+      .trim();
+    if (!host) return null;
+    const proto = (
+      requestHeaders.get("x-forwarded-proto") ??
+      (host.startsWith("localhost") || host.startsWith("127.0.0.1")
+        ? "http"
+        : "https")
+    )
+      .split(",")[0]
+      .trim();
+    return `${proto}://${host}`;
+  } catch {
+    // Not in a request scope (tests): omit the URLs rather than guess.
+    return null;
+  }
+}
 
 async function loadOrganization(
   organizationId: string
@@ -132,6 +168,8 @@ export async function createPaypalOrderAction(
   if (!parsed.success) {
     return { ok: false, error: dict.billing.genericError };
   }
+
+  const method = parsed.data.method ?? "paypal";
 
   const { org, error: orgError } = await loadOrganization(
     session.profile.organization_id
@@ -206,6 +244,7 @@ export async function createPaypalOrderAction(
     .eq("organization_id", org.id)
     .eq("plan_id", targetPlan.id)
     .eq("status", "pending")
+    .eq("payment_method", method)
     .not("paypal_order_id", "is", null)
     .gte("created_at", reuseCutoff)
     .order("created_at", { ascending: false })
@@ -231,6 +270,7 @@ export async function createPaypalOrderAction(
       organization_id: org.id,
       plan_id: targetPlan.id,
       status: "pending",
+      payment_method: method,
       amount_mad: amountMad,
       amount_usd: amountUsd,
       fx_rate: MAD_PER_USD,
@@ -244,6 +284,8 @@ export async function createPaypalOrderAction(
     return { ok: false, error: dict.billing.genericError };
   }
 
+  const origin = method === "card" ? await resolveAppOrigin() : null;
+
   let order: PaypalOrder;
   try {
     order = await createPaypalOrder({
@@ -251,6 +293,17 @@ export async function createPaypalOrderAction(
       customId: inserted.id,
       description: `${targetPlan.name} — monthly subscription`,
       requestId: inserted.id,
+      ...(method === "card"
+        ? {
+            paymentSource: "card" as const,
+            ...(origin
+              ? {
+                  returnUrl: `${origin}/admin/billing`,
+                  cancelUrl: `${origin}/admin/billing`,
+                }
+              : {}),
+          }
+        : {}),
     });
   } catch (error) {
     console.error("[billing] PayPal create order failed:", error);
@@ -281,7 +334,11 @@ export async function createPaypalOrderAction(
     action: isUpgrade ? "plan.upgrade_checkout_started" : "payment.checkout_started",
     before: { plan_id: org.plan_id, subscription_status: org.subscription_status },
     after: { plan_id: targetPlan.id, amount_usd: amountUsd, amount_mad: amountMad },
-    metadata: { payment_id: inserted.id, paypal_order_id: order.id },
+    metadata: {
+      payment_id: inserted.id,
+      paypal_order_id: order.id,
+      payment_method: method,
+    },
   });
 
   return {

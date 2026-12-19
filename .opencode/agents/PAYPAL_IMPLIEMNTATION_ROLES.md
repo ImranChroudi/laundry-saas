@@ -707,6 +707,32 @@ vercel.json                        cron schedule (e.g. hourly)
 - All copy in `src/lib/i18n/dictionaries.ts` (`ar` + `fr`), RTL-safe,
   shadcn/Tailwind tokens.
 
+### 5.4.1 Embedded card payments (ACDC / CardFields)
+
+- **Form**: clicking "Pay by card" on `/admin/billing` or `/admin/upgrade`
+  opens a shadcn `Dialog` containing PayPal CardFields (hosted iframes for
+  name, number, expiry, CVV). Card data never reaches our DOM or servers.
+- **SDK**: `src/components/billing/paypal-sdk.ts` loads
+  `components=buttons,funding-eligibility,card-fields`
+  (`enable-funding=card`; sandbox adds `buyer-country=US` for local testing).
+- **Order**: `createPaypalOrderAction({ method: "card" })` creates the order
+  with `payment_source.card.attributes.verification.method = SCA_WHEN_REQUIRED`
+  and `experience_context` (`NO_SHIPPING`, `PAY_NOW`, return/cancel URLs from
+  `APP_URL` or the request host) so 3D Secure challenge is supported.
+- **3DS + capture**: the SDK handles the 3DS challenge before `onApprove`;
+  `onApprove` then calls the existing `capturePaypalOrderAction`, which
+  captures and verifies server-side and completes via the idempotent RPC.
+- **Method marker**: migration `0040_billing_payment_method.sql` adds
+  `billing_payments.payment_method` (`paypal` | `card`, default `paypal`).
+  Pending-order reuse is scoped to the same method so a card order is never
+  reused by the wallet button.
+- **Fallback**: if `CardFields.isEligible()` is false (ACDC not enabled for the
+  account, ineligible buyer, or outage), the button falls back to the hosted
+  `fundingSource: card` PayPal button; if that is also ineligible, only the
+  standard PayPal button is shown.
+- **Prerequisite**: enable "Advanced Credit and Debit Card Payments" for the
+  PayPal app (sandbox and live). US merchant accounts are eligible.
+
 ### 5.5 Tests
 
 - `tests/billing/currency.test.ts` — MAD→USD rounding.

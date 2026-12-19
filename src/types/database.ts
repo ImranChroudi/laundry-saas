@@ -1130,6 +1130,7 @@ export type Database = {
           organization_id: string;
           plan_id: string;
           status: "pending" | "completed" | "failed" | "refunded";
+          payment_method: "paypal" | "card";
           amount_mad: number;
           amount_usd: number;
           fx_rate: number;
@@ -1149,6 +1150,7 @@ export type Database = {
           organization_id: string;
           plan_id: string;
           status?: "pending" | "completed" | "failed" | "refunded";
+          payment_method?: "paypal" | "card";
           amount_mad: number;
           amount_usd: number;
           fx_rate: number;
@@ -1168,6 +1170,7 @@ export type Database = {
           organization_id?: string;
           plan_id?: string;
           status?: "pending" | "completed" | "failed" | "refunded";
+          payment_method?: "paypal" | "card";
           amount_mad?: number;
           amount_usd?: number;
           fx_rate?: number;

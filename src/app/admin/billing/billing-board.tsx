@@ -343,6 +343,8 @@ export function BillingBoard({
                     dict={dict}
                     clientId={clientId}
                     sandbox={sandbox}
+                    amountUsd={duePlan?.priceUsd}
+                    planName={duePlan?.name}
                   />
                   <p className="text-muted-foreground text-[11px] leading-relaxed">
                     {dict.billing.paypalHint}

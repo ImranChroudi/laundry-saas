@@ -1,6 +1,6 @@
 "use client";
 
-import { Loader2 } from "lucide-react";
+import { CreditCard, Loader2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -9,121 +9,66 @@ import {
   capturePaypalOrderAction,
   createPaypalOrderAction,
 } from "@/actions/billing";
+import { Button } from "@/components/ui/button";
 import type { Dict } from "@/lib/i18n/dictionaries";
 
-type PaypalButtonsConfig = {
-  createOrder: () => Promise<string>;
-  onApprove: (data: { orderID: string }) => Promise<void>;
-  onCancel?: () => void;
-  onError?: (error: unknown) => void;
-  /** Render a specific funding source (e.g. `card`), not only PayPal. */
-  fundingSource?: string;
-  style?: Record<string, string | number>;
-};
-
-type PaypalButtonsInstance = {
-  render: (container: HTMLElement) => Promise<void>;
-  close?: () => void;
-  /** Present on funding-source-specific buttons. */
-  isEligible?: () => boolean;
-};
-
-type PaypalSdk = {
-  Buttons: (config: PaypalButtonsConfig) => PaypalButtonsInstance;
-  FUNDING?: {
-    PAYPAL?: string;
-    CARD?: string;
-  };
-};
-
-type WindowWithPaypal = Window & { paypal?: PaypalSdk };
-
-const SCRIPT_ID = "paypal-checkout-sdk";
-let sdkPromise: Promise<PaypalSdk> | null = null;
-
-function loadPaypalSdk(clientId: string, sandbox: boolean): Promise<PaypalSdk> {
-  const existing = (window as WindowWithPaypal).paypal;
-  if (existing) return Promise.resolve(existing);
-  if (sdkPromise) return sdkPromise;
-
-  sdkPromise = new Promise<PaypalSdk>((resolve, reject) => {
-    const fail = () => {
-      sdkPromise = null;
-      reject(new Error("PayPal SDK failed to load"));
-    };
-
-    const previous = document.getElementById(SCRIPT_ID) as HTMLScriptElement | null;
-    if (previous) {
-      previous.addEventListener("load", () => {
-        const sdk = (window as WindowWithPaypal).paypal;
-        if (sdk) resolve(sdk);
-        else fail();
-      });
-      previous.addEventListener("error", fail);
-      return;
-    }
-
-    const script = document.createElement("script");
-    script.id = SCRIPT_ID;
-    // `enable-funding=card` makes the "Debit or Credit Card" button eligible.
-    // `funding-eligibility` lets us check/render that button separately.
-    // In sandbox, `buyer-country=US` guarantees the guest card flow is offered
-    // regardless of the developer's own IP location.
-    const params = new URLSearchParams({
-      "client-id": clientId,
-      currency: "USD",
-      intent: "capture",
-      components: "buttons,funding-eligibility",
-      "enable-funding": "card",
-    });
-    if (sandbox) params.set("buyer-country", "US");
-    script.src = `https://www.paypal.com/sdk/js?${params.toString()}`;
-    script.async = true;
-    script.onload = () => {
-      const sdk = (window as WindowWithPaypal).paypal;
-      if (sdk) resolve(sdk);
-      else fail();
-    };
-    script.onerror = fail;
-    document.head.appendChild(script);
-  });
-
-  return sdkPromise;
-}
+import { PaypalCardDialog } from "./paypal-card-dialog";
+import {
+  loadPaypalSdk,
+  type PaypalButtonsInstance,
+} from "./paypal-sdk";
 
 /**
- * PayPal Checkout button for one-time monthly payments.
+ * PayPal Checkout for one-time monthly payments.
  *
- * The browser only orchestrates the PayPal popup: order creation, capture and
+ * The browser only orchestrates the payment: order creation, capture and
  * verification all happen in server actions. A frontend success callback is
  * never proof of payment — the server checks the capture with PayPal first.
+ *
+ * Card payments use PayPal's embedded card fields (iframes inside our dialog)
+ * so the buyer can enter card details without leaving the app. When card
+ * fields are not eligible, the hosted card button remains as a fallback.
  */
 export function PaypalCheckoutButton({
   dict,
   clientId,
   planId,
   sandbox = false,
+  amountUsd,
+  planName,
 }: {
   dict: Dict;
   clientId: string | null;
   planId?: string;
   /** Show PayPal's sandbox guest-card flow for testing. */
   sandbox?: boolean;
+  /** Optional amount shown in the card dialog. */
+  amountUsd?: number;
+  /** Optional plan name shown in the card dialog. */
+  planName?: string;
 }) {
   const router = useRouter();
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const cardContainerRef = useRef<HTMLDivElement | null>(null);
+  const hostedCardRef = useRef<HTMLDivElement | null>(null);
   const [state, setState] = useState<"loading" | "ready" | "error">("loading");
-  const [cardReady, setCardReady] = useState(false);
+  const [cardMode, setCardMode] = useState<"none" | "fields" | "hosted">("none");
+  const [dialogOpen, setDialogOpen] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
     let paypalInstance: PaypalButtonsInstance | null = null;
-    let cardInstance: PaypalButtonsInstance | null = null;
+    let hostedCardInstance: PaypalButtonsInstance | null = null;
     const container = containerRef.current;
-    const cardContainer = cardContainerRef.current;
+    const hostedCardContainer = hostedCardRef.current;
 
-    function buttonsConfig(fundingSource?: string): PaypalButtonsConfig {
+    function buttonsConfig(fundingSource?: string): {
+      fundingSource?: string;
+      style: Record<string, string | number>;
+      createOrder: () => Promise<string>;
+      onApprove: (data: { orderID: string }) => Promise<void>;
+      onCancel: () => void;
+      onError: (error: unknown) => void;
+    } {
       return {
         fundingSource,
         style: {
@@ -134,7 +79,9 @@ export function PaypalCheckoutButton({
           height: 44,
         },
         createOrder: async () => {
-          const result = await createPaypalOrderAction(planId ? { planId } : {});
+          const result = await createPaypalOrderAction(
+            planId ? { planId } : {}
+          );
           if (!result.ok) {
             toast.error(result.error);
             throw new Error(result.error);
@@ -168,7 +115,6 @@ export function PaypalCheckoutButton({
         return;
       }
       setState("loading");
-      setCardReady(false);
 
       try {
         const sdk = await loadPaypalSdk(clientId, sandbox);
@@ -190,10 +136,29 @@ export function PaypalCheckoutButton({
           }
         }
 
-        // Guest card button: opens PayPal's card form so the buyer can enter
-        // debit/credit card details without creating a PayPal account.
-        if (cardContainer) {
-          cardContainer.innerHTML = "";
+        // Prefer embedded card fields. Creating an instance without rendering
+        // fields is a side-effect-free eligibility probe.
+        let cardFieldsEligible = false;
+        if (sdk.CardFields) {
+          try {
+            cardFieldsEligible = sdk
+              .CardFields({
+                createOrder: async () => "",
+                onApprove: () => {},
+                onError: () => {},
+              })
+              .isEligible();
+          } catch (error) {
+            console.warn("[paypal] card fields not eligible:", error);
+          }
+        }
+
+        if (!cancelled) setCardMode(cardFieldsEligible ? "fields" : "none");
+
+        // Fallback: PayPal's hosted card button (still requires a PayPal
+        // hosted page, but keeps card payments available).
+        if (!cardFieldsEligible && hostedCardContainer) {
+          hostedCardContainer.innerHTML = "";
           try {
             const candidate = sdk.Buttons(
               buttonsConfig(sdk.FUNDING?.CARD ?? "card")
@@ -201,13 +166,13 @@ export function PaypalCheckoutButton({
             if (candidate.isEligible?.() === false) {
               throw new Error("card funding not eligible");
             }
-            await candidate.render(cardContainer);
-            cardInstance = candidate;
-            if (!cancelled) setCardReady(true);
+            await candidate.render(hostedCardContainer);
+            hostedCardInstance = candidate;
+            if (!cancelled) setCardMode("hosted");
             rendered = true;
           } catch (error) {
-            console.warn("[paypal] card button unavailable:", error);
-            cardContainer.innerHTML = "";
+            console.warn("[paypal] hosted card button unavailable:", error);
+            hostedCardContainer.innerHTML = "";
           }
         }
 
@@ -224,12 +189,12 @@ export function PaypalCheckoutButton({
       cancelled = true;
       try {
         paypalInstance?.close?.();
-        cardInstance?.close?.();
+        hostedCardInstance?.close?.();
       } catch {
         // ignore cleanup errors
       }
       if (container) container.innerHTML = "";
-      if (cardContainer) cardContainer.innerHTML = "";
+      if (hostedCardContainer) hostedCardContainer.innerHTML = "";
     };
   }, [clientId, planId, dict, router, sandbox]);
 
@@ -244,7 +209,8 @@ export function PaypalCheckoutButton({
   return (
     <div className="grid gap-2">
       <div ref={containerRef} className="min-h-11" dir="ltr" />
-      {cardReady ? (
+
+      {cardMode === "fields" ? (
         <div className="grid gap-2">
           <div className="flex items-center gap-2" aria-hidden>
             <span className="bg-border h-px flex-1" />
@@ -253,18 +219,49 @@ export function PaypalCheckoutButton({
             </span>
             <span className="bg-border h-px flex-1" />
           </div>
-          <div ref={cardContainerRef} className="min-h-11" dir="ltr" />
+          <Button
+            type="button"
+            variant="outline"
+            className="w-full"
+            onClick={() => setDialogOpen(true)}
+            disabled={state !== "ready"}
+          >
+            <CreditCard className="size-4" />
+            {dict.billing.payByCard}
+          </Button>
         </div>
-      ) : (
-        // Keep the ref mounted so the card button can be rendered later.
-        <div ref={cardContainerRef} className="hidden" dir="ltr" />
-      )}
+      ) : null}
+
+      {/* Kept mounted in a stable position so the hosted card button can be
+          rendered once and only toggled visible. */}
+      <div className={cardMode === "hosted" ? "grid gap-2" : "hidden"}>
+        <div className="flex items-center gap-2" aria-hidden>
+          <span className="bg-border h-px flex-1" />
+          <span className="text-muted-foreground text-[10px] font-medium">
+            {dict.billing.orPayWithCard}
+          </span>
+          <span className="bg-border h-px flex-1" />
+        </div>
+        <div ref={hostedCardRef} className="min-h-11" dir="ltr" />
+      </div>
+
       {state === "loading" ? (
         <span className="text-muted-foreground inline-flex items-center gap-1.5 text-xs">
           <Loader2 className="size-3.5 animate-spin" />
           {dict.billing.loadingPaypal}
         </span>
       ) : null}
+
+      <PaypalCardDialog
+        open={dialogOpen}
+        onOpenChange={setDialogOpen}
+        dict={dict}
+        clientId={clientId}
+        sandbox={sandbox}
+        planId={planId}
+        amountUsd={amountUsd}
+        planName={planName}
+      />
     </div>
   );
 }

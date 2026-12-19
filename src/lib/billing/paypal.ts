@@ -185,28 +185,56 @@ export async function createPaypalOrder(
     customId: string;
     description: string;
     requestId?: string;
+    /**
+     * `card` creates an order prepared for PayPal's embedded card fields
+     * (Advanced Credit & Debit Card payments) with a 3D Secure contingency.
+     * `paypal` (default) creates a normal wallet order.
+     */
+    paymentSource?: "paypal" | "card";
+    returnUrl?: string;
+    cancelUrl?: string;
   },
   fetchImpl: typeof fetch = fetch
 ): Promise<PaypalOrder> {
+  const body: Record<string, unknown> = {
+    intent: "CAPTURE",
+    purchase_units: [
+      {
+        reference_id: "default",
+        custom_id: args.customId,
+        description: args.description.slice(0, 127),
+        amount: {
+          currency_code: "USD",
+          value: args.amountValue,
+        },
+      },
+    ],
+  };
+
+  if (args.paymentSource === "card") {
+    body.payment_source = {
+      card: {
+        attributes: {
+          // The SDK opens the 3DS challenge when the issuer/region requires it
+          // (PSD2). Non-PSD2 cards skip it automatically.
+          verification: { method: "SCA_WHEN_REQUIRED" },
+        },
+        experience_context: {
+          shipping_preference: "NO_SHIPPING",
+          user_action: "PAY_NOW",
+          ...(args.returnUrl ? { return_url: args.returnUrl } : {}),
+          ...(args.cancelUrl ? { cancel_url: args.cancelUrl } : {}),
+        },
+      },
+    };
+  }
+
   return paypalRequest<PaypalOrder>(
     "/v2/checkout/orders",
     {
       method: "POST",
       headers: args.requestId ? { "PayPal-Request-Id": args.requestId } : undefined,
-      body: {
-        intent: "CAPTURE",
-        purchase_units: [
-          {
-            reference_id: "default",
-            custom_id: args.customId,
-            description: args.description.slice(0, 127),
-            amount: {
-              currency_code: "USD",
-              value: args.amountValue,
-            },
-          },
-        ],
-      },
+      body,
     },
     fetchImpl
   );

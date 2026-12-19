@@ -91,6 +91,46 @@ describe("PayPal client", () => {
     });
   });
 
+  it("creates a card-fields order with a 3DS contingency and return URLs", async () => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(tokenResponse())
+      .mockResolvedValueOnce(
+        jsonResponse({ id: "PAYPAL-CARD-1", status: "CREATED" }, 201)
+      );
+
+    await createPaypalOrder(
+      {
+        amountValue: "19.90",
+        customId: "payment-1",
+        description: "Starter — monthly subscription",
+        requestId: "payment-1",
+        paymentSource: "card",
+        returnUrl: "https://example.com/admin/billing",
+        cancelUrl: "https://example.com/admin/billing",
+      },
+      fetchMock
+    );
+
+    const [, init] = fetchMock.mock.calls[1]!;
+    expect(JSON.parse(String(init?.body))).toMatchObject({
+      intent: "CAPTURE",
+      payment_source: {
+        card: {
+          attributes: {
+            verification: { method: "SCA_WHEN_REQUIRED" },
+          },
+          experience_context: {
+            shipping_preference: "NO_SHIPPING",
+            user_action: "PAY_NOW",
+            return_url: "https://example.com/admin/billing",
+            cancel_url: "https://example.com/admin/billing",
+          },
+        },
+      },
+    });
+  });
+
   it("captures an order by id", async () => {
     const fetchMock = vi
       .fn<typeof fetch>()

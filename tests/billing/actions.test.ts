@@ -257,6 +257,7 @@ describe("billing actions", () => {
         organization_id: ORGANIZATION_ID,
         plan_id: STARTER.id,
         status: "pending",
+        payment_method: "paypal",
         amount_mad: 199,
         amount_usd: 19.9,
         fx_rate: 10,
@@ -276,6 +277,45 @@ describe("billing actions", () => {
         .payload as Record<string, unknown>;
       expect(audit.action).toBe("payment.checkout_started");
       expect(audit.organization_id).toBe(ORGANIZATION_ID);
+    });
+
+    it("creates a card-fields order with the card payment source", async () => {
+      const org = makeOrg({
+        subscription_status: "past_due",
+        current_period_end: isoFromNow(-2),
+        grace_ends_at: isoFromNow(3),
+      });
+      db.script("organizations:select", { data: org, error: null });
+      db.script("plans:select", { data: STARTER, error: null });
+      db.script("billing_payments:select", { data: null, error: null });
+      db.script("billing_payments:insert", {
+        data: { id: PAYMENT_ID },
+        error: null,
+      });
+      db.script("billing_payments:update", { error: null });
+
+      const result = await createPaypalOrderAction({ method: "card" });
+      expect(result.ok).toBe(true);
+
+      // Pending orders are reused only within the same payment method.
+      const lookup = db.expectOne("billing_payments", "select");
+      expect(lookup.hasFilter("eq", "payment_method", "card")).toBe(true);
+
+      expect(db.expectOne("billing_payments", "insert").payload).toMatchObject({
+        payment_method: "card",
+        amount_mad: 199,
+        amount_usd: 19.9,
+      });
+      expect(vi.mocked(createPaypalOrder)).toHaveBeenCalledWith({
+        amountValue: "19.90",
+        customId: PAYMENT_ID,
+        description: "Starter — monthly subscription",
+        requestId: PAYMENT_ID,
+        paymentSource: "card",
+      });
+      const audit = db.expectOne("billing_audit_log", "insert")
+        .payload as Record<string, unknown>;
+      expect(audit.metadata).toMatchObject({ payment_method: "card" });
     });
 
     it("lets an active tenant upgrade immediately at the new plan's full price", async () => {
