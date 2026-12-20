@@ -350,7 +350,7 @@ export function OnlineOrderForm({
         </Card>
 
         {/* Services */}
-        <Card>
+        {/* <Card>
           <CardHeader>
             <CardTitle>{o.items}</CardTitle>
           </CardHeader>
@@ -425,7 +425,8 @@ export function OnlineOrderForm({
               );
             })}
           </CardContent>
-        </Card>
+        </Card> */}
+
 
         {/* Fulfillment */}
         <Card>
